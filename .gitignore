@@ -1,0 +1,16 @@
+# Build outputs and local tool caches — never commit (they can embed local usernames/paths)
+bin/
+obj/
+**/bin/
+**/obj/
+.cache/
+workDir/
+.qagent/
+.agents/
+.project/
+outputs/
+publish/
+*.user
+*.suo
+*.tmp
+.publish-tmp/

@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net7.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>11.0</LangVersion>
+    <AssemblyName>StarCleaner</AssemblyName>
+    <RootNamespace>StarCleaner.App</RootNamespace>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Version>2.2.0</Version>
+    <FileVersion>2.2.0.0</FileVersion>
+    <InformationalVersion>2.2.0</InformationalVersion>
+    <Product>星辰清理 StarCleaner</Product>
+    <AssemblyTitle>星辰清理 StarCleaner</AssemblyTitle>
+    <Description>Bilingual Windows junk cleaner with Chinese and English UI</Description>
+    <Company>StarCleaner</Company>
+    <Copyright>Copyright © 2026</Copyright>
+    <NeutralLanguage>zh-CN</NeutralLanguage>
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
+    <!-- WFAC010 suggests replacing manifest DPI settings with a WinForms property; this is a WPF app. -->
+    <NoWarn>$(NoWarn);WFAC010</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\StarCleaner.Core\StarCleaner.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Only the folder picker dialog is used from WinForms; keep WPF types unambiguous. -->
+    <Using Remove="System.Drawing" />
+    <Using Remove="System.Windows.Forms" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\donate-alipay.png" />
+  </ItemGroup>
+
+</Project>

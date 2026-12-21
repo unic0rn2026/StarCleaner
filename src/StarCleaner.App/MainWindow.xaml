@@ -1,0 +1,2568 @@
+<Window x:Class="StarCleaner.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:controls="clr-namespace:StarCleaner.App.Controls"
+        xmlns:loc="clr-namespace:StarCleaner.App.Markup"
+        Title="{loc:Loc AppName}"
+        Icon="Assets/app.ico"
+        Width="1120"
+        Height="720"
+        MinWidth="1020"
+        MinHeight="650"
+        WindowStartupLocation="CenterScreen"
+        WindowStyle="None"
+        ResizeMode="CanResize"
+        Background="{StaticResource AppBackground}"
+        FontFamily="{StaticResource BodyFont}"
+        Foreground="{StaticResource TextPrimary}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        Loaded="Window_Loaded"
+        Closing="Window_Closing"
+        StateChanged="Window_StateChanged"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="64"
+                            ResizeBorderThickness="6"
+                            GlassFrameThickness="0"
+                            CornerRadius="0"
+                            UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <PathGeometry x:Key="LogoStarGeometry"
+                      Figures="M12,2.5 C12.9,7.5 15.5,10.1 20.5,11 C15.5,11.9 12.9,14.5 12,19.5 C11.1,14.5 8.5,11.9 3.5,11 C8.5,10.1 11.1,7.5 12,2.5 Z" />
+    </Window.Resources>
+
+    <Grid x:Name="RootGrid">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="64" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Title bar -->
+        <Grid Grid.Row="0" Background="#FBFDFF" Panel.ZIndex="2">
+            <Border BorderBrush="#DCE7F8" BorderThickness="0,0,0,1" />
+            <Grid Margin="24,0,10,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Grid Width="36" Height="36">
+                        <Border CornerRadius="11">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#4B8BFF" Offset="0" />
+                                    <GradientStop Color="#1F4AD6" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                        <Path Data="{StaticResource LogoStarGeometry}"
+                              Fill="#FFFFFF"
+                              Stretch="Uniform"
+                              Width="22"
+                              Height="22"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              Margin="0,0,1,1" />
+                        <Ellipse Width="3.6" Height="3.6" Fill="#CFE8FF" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,7,7,0" />
+                    </Grid>
+                    <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="{loc:Loc AppName}"
+                                   FontFamily="{StaticResource DisplayFont}"
+                                   FontSize="17"
+                                   FontWeight="Bold"
+                                   Foreground="#14264A" />
+                        <TextBlock Text="{loc:Loc AppSubtitle}"
+                                   FontSize="10"
+                                   Foreground="#8193AE"
+                                   Margin="1,1,0,0" />
+                    </StackPanel>
+                </StackPanel>
+
+                <Border Grid.Column="1"
+                        Background="#EAF1FC"
+                        CornerRadius="14"
+                        Padding="4"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Center"
+                        shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="NavClean"
+                                     Style="{StaticResource NavTabStyle}"
+                                     GroupName="MainNav"
+                                     IsChecked="True"
+                                     Checked="NavClean_Checked"
+                                     AutomationProperties.Name="{loc:Loc NavCleanup}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE74D;"
+                                           FontFamily="{StaticResource IconFont}"
+                                           FontSize="11"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,7,0" />
+                                <TextBlock Text="{loc:Loc NavCleanup}" FontSize="13" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="NavApps"
+                                     Style="{StaticResource NavTabStyle}"
+                                     GroupName="MainNav"
+                                     Checked="NavApps_Checked"
+                                     Margin="2,0,0,0"
+                                     AutomationProperties.Name="{loc:Loc NavApps}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE71D;"
+                                           FontFamily="{StaticResource IconFont}"
+                                           FontSize="11"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,7,0" />
+                                <TextBlock Text="{loc:Loc NavApps}" FontSize="13" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="NavTools"
+                                     Style="{StaticResource NavTabStyle}"
+                                     GroupName="MainNav"
+                                     Checked="NavTools_Checked"
+                                     Margin="2,0,0,0"
+                                     AutomationProperties.Name="{loc:Loc NavTools}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE713;"
+                                           FontFamily="{StaticResource IconFont}"
+                                           FontSize="11"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,7,0" />
+                                <TextBlock Text="{loc:Loc NavTools}" FontSize="13" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton x:Name="NavHistory"
+                                     Style="{StaticResource NavTabStyle}"
+                                     GroupName="MainNav"
+                                     Checked="NavHistory_Checked"
+                                     Margin="2,0,0,0"
+                                     AutomationProperties.Name="{loc:Loc NavHistory}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE81C;"
+                                           FontFamily="{StaticResource IconFont}"
+                                           FontSize="11"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,7,0" />
+                                <TextBlock Text="{loc:Loc NavHistory}" FontSize="13" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </RadioButton>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Grid.Column="2"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Button x:Name="DonateButton"
+                            Style="{StaticResource WindowButtonStyle}"
+                            Click="Donate_Click"
+                            Margin="0,0,2,0"
+                            ToolTip="{loc:Loc DonateTip}"
+                            AutomationProperties.Name="{loc:Loc DonateTip}">
+                        <TextBlock Text="&#x2665;"
+                                   FontFamily="Segoe UI Symbol"
+                                   FontSize="18"
+                                   Foreground="#D25A6E" />
+                    </Button>
+                    <Border x:Name="LanguageToggle"
+                            Background="#EAF1FC"
+                            CornerRadius="11"
+                            Padding="3"
+                            Margin="0,0,10,0"
+                            VerticalAlignment="Center"
+                            IsEnabled="{Binding CanChangeLanguage}"
+                            ToolTip="{loc:Loc LangTip}">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="LangZh"
+                                         Style="{StaticResource LanguageTabStyle}"
+                                         GroupName="LanguageSwitch"
+                                         IsChecked="True"
+                                         Checked="LanguageZh_Checked"
+                                         AutomationProperties.Name="中文">
+                                <TextBlock Text="中文" FontSize="11.5" VerticalAlignment="Center" />
+                            </RadioButton>
+                            <RadioButton x:Name="LangEn"
+                                         Style="{StaticResource LanguageTabStyle}"
+                                         GroupName="LanguageSwitch"
+                                         Margin="2,0,0,0"
+                                         Checked="LanguageEn_Checked"
+                                         AutomationProperties.Name="English">
+                                <TextBlock Text="EN" FontSize="11.5" VerticalAlignment="Center" />
+                            </RadioButton>
+                        </StackPanel>
+                    </Border>
+                    <Border Visibility="{Binding IsSandboxMode, Converter={StaticResource BoolToVis}}"
+                            Background="#FFF2D8"
+                            CornerRadius="9"
+                            Padding="9,5"
+                            Margin="0,0,10,0"
+                            VerticalAlignment="Center"
+                            ToolTip="{loc:Loc SandboxTip}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE946;"
+                                       FontFamily="{StaticResource IconFont}"
+                                       FontSize="11"
+                                       Foreground="#B27717"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,5,0" />
+                            <TextBlock Text="{loc:Loc SandboxBadge}"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="#946010" />
+                        </StackPanel>
+                    </Border>
+                    <Button Style="{StaticResource WindowButtonStyle}"
+                            Click="Minimize_Click"
+                            ToolTip="{loc:Loc Minimize}"
+                            AutomationProperties.Name="{loc:Loc Minimize}">
+                        <TextBlock Text="&#xE921;" FontFamily="{StaticResource IconFont}" FontSize="10" />
+                    </Button>
+                    <Button x:Name="MaximizeButton"
+                            Style="{StaticResource WindowButtonStyle}"
+                            Click="Maximize_Click"
+                            ToolTip="{loc:Loc Maximize}"
+                            AutomationProperties.Name="{loc:Loc Maximize}">
+                        <TextBlock x:Name="MaximizeGlyph" Text="&#xE922;" FontFamily="{StaticResource IconFont}" FontSize="10" />
+                    </Button>
+                    <Button Style="{StaticResource WindowCloseButtonStyle}"
+                            Click="Close_Click"
+                            ToolTip="{loc:Loc Close}"
+                            AutomationProperties.Name="{loc:Loc Close}">
+                        <TextBlock Text="&#xE8BB;" FontFamily="{StaticResource IconFont}" FontSize="10" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Grid>
+
+        <!-- Main content -->
+        <Grid x:Name="ContentHost" Grid.Row="1" SizeChanged="ContentHost_SizeChanged">
+
+            <!-- Cleanup view -->
+            <Grid x:Name="CleanView" MaxWidth="1360" HorizontalAlignment="Center">
+                <Grid Margin="26,20,26,22">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="324" />
+                    <ColumnDefinition Width="20" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Left overview column -->
+                <Grid Grid.Column="0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="14" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Style="{StaticResource CardStyle}" Padding="24,22,24,20">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <Grid Grid.Row="0">
+                                <Border HorizontalAlignment="Left" Background="#E8F1FF" CornerRadius="10" Padding="10,5">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE83D;"
+                                                   FontFamily="{StaticResource IconFont}"
+                                                   FontSize="11"
+                                                   Foreground="#2E6BFF"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,6,0" />
+                                        <TextBlock Text="{loc:Loc ScanBadge}"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#2357C9" />
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="{loc:Loc ScanBadgeRight}"
+                                           FontSize="10.5"
+                                           Foreground="#8D9DB8"
+                                           VerticalAlignment="Center"
+                                           HorizontalAlignment="Right" />
+                            </Grid>
+
+                            <Grid Grid.Row="1"
+                                  Width="204"
+                                  Height="204"
+                                  Margin="0,8,0,6"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Center">
+                                <controls:ScanRing Width="204"
+                                                   Height="204"
+                                                   Progress="{Binding RingProgress}"
+                                                   RenderTransformOrigin="0.5,0.5">
+                                    <controls:ScanRing.RenderTransform>
+                                        <RotateTransform Angle="0" />
+                                    </controls:ScanRing.RenderTransform>
+                                    <controls:ScanRing.Style>
+                                        <Style TargetType="{x:Type controls:ScanRing}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsBusy}" Value="True">
+                                                    <DataTrigger.EnterActions>
+                                                        <BeginStoryboard x:Name="SpinStoryboard">
+                                                            <Storyboard>
+                                                                <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)"
+                                                                                 From="0"
+                                                                                 To="360"
+                                                                                 Duration="0:0:2.2"
+                                                                                 RepeatBehavior="Forever" />
+                                                            </Storyboard>
+                                                        </BeginStoryboard>
+                                                    </DataTrigger.EnterActions>
+                                                    <DataTrigger.ExitActions>
+                                                        <StopStoryboard BeginStoryboardName="SpinStoryboard" />
+                                                    </DataTrigger.ExitActions>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </controls:ScanRing.Style>
+                                </controls:ScanRing>
+                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                                    <TextBlock Text="{Binding RingValueText}"
+                                               FontFamily="{StaticResource DisplayFont}"
+                                               FontSize="35"
+                                               FontWeight="SemiBold"
+                                               Foreground="#12213C"
+                                               HorizontalAlignment="Center" />
+                                    <TextBlock Text="{Binding RingCaption}"
+                                               FontSize="12"
+                                               Foreground="#6D7F9C"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,0,0,0" />
+                                    <Border Background="#ECF3FF"
+                                            CornerRadius="8"
+                                            Padding="8,3"
+                                            Margin="0,8,0,0"
+                                            HorizontalAlignment="Center"
+                                            Visibility="{Binding HasRingDetail, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="{Binding RingDetail}" FontSize="10.5" Foreground="#4B6084" />
+                                    </Border>
+                                </StackPanel>
+                            </Grid>
+
+                            <TextBlock Grid.Row="2"
+                                       Text="{Binding ProgressMessage}"
+                                       FontSize="12"
+                                       Foreground="#5C6F8F"
+                                       TextTrimming="CharacterEllipsis"
+                                       TextAlignment="Center"
+                                       Margin="4,0"
+                                       MinHeight="18"
+                                       VerticalAlignment="Center" />
+
+                            <Grid Grid.Row="3" Margin="0,12,0,0">
+                                <Button Style="{StaticResource PrimaryButtonStyle}"
+                                        Visibility="{Binding IsIdle, Converter={StaticResource BoolToVis}}"
+                                        Click="StartScan_Click"
+                                        AutomationProperties.Name="{loc:Loc StartScan}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE721;"
+                                                   FontFamily="{StaticResource IconFont}"
+                                                   FontSize="14"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,8,0" />
+                                        <TextBlock Text="{loc:Loc StartScan}" FontSize="14.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Style="{StaticResource SecondaryButtonStyle}"
+                                        Visibility="{Binding IsScanning, Converter={StaticResource BoolToVis}}"
+                                        Click="StopScan_Click"
+                                        Height="48"
+                                        AutomationProperties.Name="{loc:Loc StopScan}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE711;"
+                                                   FontFamily="{StaticResource IconFont}"
+                                                   FontSize="12"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,8,0" />
+                                        <TextBlock Text="{loc:Loc StopScan}" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <StackPanel Visibility="{Binding ShowScannedActions, Converter={StaticResource BoolToVis}}">
+                                    <Button Style="{StaticResource PrimaryButtonStyle}"
+                                            Click="Clean_Click"
+                                            IsEnabled="{Binding CanClean}"
+                                            Height="48"
+                                            AutomationProperties.Name="{loc:Loc CleanNow}">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock Text="&#xE74D;"
+                                                       FontFamily="{StaticResource IconFont}"
+                                                       FontSize="14"
+                                                       VerticalAlignment="Center"
+                                                       Margin="0,0,8,0" />
+                                            <TextBlock Text="{loc:Loc CleanNow}" FontSize="14.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <Border Margin="9,0,0,0"
+                                                    VerticalAlignment="Center"
+                                                    Background="#30FFFFFF"
+                                                    CornerRadius="8"
+                                                    Padding="8,3">
+                                                <TextBlock Text="{Binding SelectedBytesDisplay}"
+                                                           FontSize="11.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="#FFFFFF" />
+                                            </Border>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource SecondaryButtonStyle}"
+                                            Click="StartScan_Click"
+                                            Margin="0,10,0,0"
+                                            AutomationProperties.Name="{loc:Loc Rescan}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE72C;"
+                                                       FontFamily="{StaticResource IconFont}"
+                                                       FontSize="12"
+                                                       VerticalAlignment="Center"
+                                                       Margin="0,0,8,0" />
+                                            <TextBlock Text="{loc:Loc Rescan}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+
+                                <Button Style="{StaticResource PrimaryButtonStyle}"
+                                        Visibility="{Binding IsCleaning, Converter={StaticResource BoolToVis}}"
+                                        IsEnabled="False"
+                                        Height="48"
+                                        AutomationProperties.Name="{loc:Loc CleaningPleaseWait}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="&#xE895;"
+                                                   FontFamily="{StaticResource IconFont}"
+                                                   FontSize="13"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,8,0" />
+                                        <TextBlock Text="{loc:Loc CleaningPleaseWait}" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+
+                            <Border Grid.Row="4" Background="#F4F8FF" CornerRadius="10" Padding="8,7" Margin="0,12,0,0">
+                                <TextBlock FontSize="10.5" Foreground="#6B7F9F" TextAlignment="Center" TextWrapping="Wrap" Text="{loc:Loc TrustBadges}" />
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="16,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Border Width="36" Height="36" CornerRadius="12" Background="#E8F1FF" VerticalAlignment="Center">
+                                <TextBlock Text="&#xE72E;"
+                                           FontFamily="{StaticResource IconFont}"
+                                           FontSize="14"
+                                           Foreground="#2E6BFF"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="{loc:Loc LocalOnlyTitle}"
+                                           FontSize="12.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="#223A61" />
+                                <TextBlock Text="{loc:Loc LocalOnlyDesc}"
+                                           FontSize="10.5"
+                                           Foreground="#7B8DA9"
+                                           Margin="0,3,0,0"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- Right category list -->
+                <Border Grid.Column="2" Style="{StaticResource CardStyle}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <Grid Margin="22,20,22,12">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{loc:Loc ItemsTitle}"
+                                               FontFamily="{StaticResource DisplayFont}"
+                                               FontSize="20"
+                                               FontWeight="SemiBold"
+                                               Foreground="#132746" />
+                                    <Border Background="#EAF2FF"
+                                            CornerRadius="8"
+                                            Padding="8,3"
+                                            Margin="10,2,0,0"
+                                            VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding CategorySummary}" FontSize="11" Foreground="#50658A" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Text="{loc:Loc ItemsSubtitle}"
+                                           FontSize="11.5"
+                                           Foreground="#788BA8"
+                                           Margin="0,5,0,0" />
+                            </StackPanel>
+
+                            <Button x:Name="SelectAllButton"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    Click="SelectAll_Click"
+                                    IsEnabled="{Binding CanSelectAll}"
+                                    Cursor="Hand"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    FocusVisualStyle="{x:Null}"
+                                    AutomationProperties.Name="{Binding SelectAllLabel}">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <StackPanel Orientation="Horizontal" Background="Transparent">
+                                            <Grid Width="20" Height="20">
+                                                <Border x:Name="Box"
+                                                        CornerRadius="6"
+                                                        Background="#FFFFFF"
+                                                        BorderBrush="#C2D3EE"
+                                                        BorderThickness="1.5" />
+                                                <TextBlock x:Name="CheckGlyph"
+                                                           Text="&#xE73E;"
+                                                           FontFamily="{StaticResource IconFont}"
+                                                           FontSize="11"
+                                                           Foreground="#FFFFFF"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"
+                                                           Visibility="Collapsed" />
+                                                <Border x:Name="Dash"
+                                                        Width="9"
+                                                        Height="2"
+                                                        CornerRadius="1"
+                                                        Background="#FFFFFF"
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center"
+                                                        Visibility="Collapsed" />
+                                            </Grid>
+                                            <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <ControlTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding SelectAllState}" Value="True">
+                                                <Setter TargetName="Box" Property="Background" Value="#2E6BFF" />
+                                                <Setter TargetName="Box" Property="BorderBrush" Value="#2E6BFF" />
+                                                <Setter TargetName="CheckGlyph" Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding SelectAllState}" Value="{x:Null}">
+                                                <Setter TargetName="Box" Property="Background" Value="#2E6BFF" />
+                                                <Setter TargetName="Box" Property="BorderBrush" Value="#2E6BFF" />
+                                                <Setter TargetName="Dash" Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Box" Property="BorderBrush" Value="#2E6BFF" />
+                                            </Trigger>
+                                            <Trigger Property="IsEnabled" Value="False">
+                                                <Setter Property="Opacity" Value="0.4" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                                <TextBlock Text="{Binding SelectAllLabel}" FontSize="12.5" Foreground="#3F577D" VerticalAlignment="Center" />
+                            </Button>
+                        </Grid>
+
+                        <ScrollViewer Grid.Row="1"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      Padding="0,0,4,0"
+                                      Margin="12,0,10,0">
+                            <ItemsControl ItemsSource="{Binding Categories}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border x:Name="RowRoot"
+                                                Padding="10,11,8,10"
+                                                CornerRadius="14"
+                                                Background="Transparent"
+                                                Opacity="{Binding RowOpacity}">
+                                            <StackPanel>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="30" />
+                                                        <ColumnDefinition Width="44" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="30" />
+                                                    </Grid.ColumnDefinitions>
+
+                                                    <CheckBox Grid.Column="0"
+                                                              Style="{StaticResource RoundCheckBoxStyle}"
+                                                              IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                              IsEnabled="{Binding CanToggle}"
+                                                              VerticalAlignment="Center"
+                                                              AutomationProperties.Name="{Binding SelectionAutomationName}" />
+
+                                                    <Border Grid.Column="1"
+                                                            Width="42"
+                                                            Height="42"
+                                                            CornerRadius="13"
+                                                            Background="{Binding IconBackground}"
+                                                            HorizontalAlignment="Left"
+                                                            VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding IconGlyph}"
+                                                                   FontFamily="{StaticResource IconFont}"
+                                                                   FontSize="18"
+                                                                   Foreground="{Binding IconForeground}"
+                                                                   HorizontalAlignment="Center"
+                                                                   VerticalAlignment="Center" />
+                                                    </Border>
+
+                                                    <StackPanel Grid.Column="2" Margin="12,0,8,0" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding Title}"
+                                                                   FontSize="14.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="#152A4A"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding Description}"
+                                                                   FontSize="11"
+                                                                   Foreground="#788BA8"
+                                                                   Margin="0,4,0,0"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+
+                                                    <StackPanel Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,4,0">
+                                                        <TextBlock Text="{Binding SizeDisplay}"
+                                                                   FontSize="15"
+                                                                   FontWeight="Bold"
+                                                                   Foreground="{Binding SizeBrush}"
+                                                                   HorizontalAlignment="Right" />
+                                                        <TextBlock Text="{Binding MetaDisplay}"
+                                                                   FontSize="10.5"
+                                                                   Foreground="#8494AF"
+                                                                   HorizontalAlignment="Right"
+                                                                   Margin="0,3,0,0" />
+                                                    </StackPanel>
+
+                                                    <Button Grid.Column="4"
+                                                            Style="{StaticResource IconButtonStyle}"
+                                                            Width="28"
+                                                            Height="28"
+                                                            Click="ExpandCategory_Click"
+                                                            IsEnabled="{Binding HasDetails}"
+                                                            ToolTip="{loc:Loc ViewLocationsTip}"
+                                                            AutomationProperties.Name="{Binding ExpandAutomationName}">
+                                                        <TextBlock FontFamily="{StaticResource IconFont}" FontSize="10" Foreground="#6C80A0">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Text" Value="&#xE70D;" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                                                                            <Setter Property="Text" Value="&#xE70E;" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </Button>
+                                                </Grid>
+
+                                                <Border Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}"
+                                                        Margin="84,9,4,2"
+                                                        Background="#F4F8FF"
+                                                        CornerRadius="10"
+                                                        Padding="12,8">
+                                                    <StackPanel>
+                                                        <ItemsControl ItemsSource="{Binding Locations}"
+                                                                      Visibility="{Binding HasLocations, Converter={StaticResource BoolToVis}}">
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate>
+                                                                    <Grid Margin="0,4">
+                                                                        <Grid.ColumnDefinitions>
+                                                                            <ColumnDefinition Width="*" />
+                                                                            <ColumnDefinition Width="Auto" />
+                                                                        </Grid.ColumnDefinitions>
+                                                                        <StackPanel>
+                                                                            <TextBlock Text="{Binding Name}"
+                                                                                       FontSize="11.5"
+                                                                                       FontWeight="SemiBold"
+                                                                                       Foreground="#344C73"
+                                                                                       TextTrimming="CharacterEllipsis" />
+                                                                            <TextBlock Text="{Binding Path}"
+                                                                                       FontSize="10"
+                                                                                       Foreground="#8394AF"
+                                                                                       TextTrimming="CharacterEllipsis"
+                                                                                       ToolTip="{Binding FullPath}"
+                                                                                       Margin="0,1,0,0" />
+                                                                        </StackPanel>
+                                                                        <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                                                                            <TextBlock Text="{Binding SizeDisplay}"
+                                                                                       FontSize="11.5"
+                                                                                       FontWeight="SemiBold"
+                                                                                       Foreground="#2E4B78"
+                                                                                       HorizontalAlignment="Right" />
+                                                                            <TextBlock Text="{Binding CountDisplay}"
+                                                                                       FontSize="10"
+                                                                                       Foreground="#8899B3"
+                                                                                       HorizontalAlignment="Right"
+                                                                                       Margin="0,1,0,0" />
+                                                                        </StackPanel>
+                                                                    </Grid>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                        <TextBlock Text="{Binding EmptyHint}"
+                                                                   Visibility="{Binding NoLocations, Converter={StaticResource BoolToVis}}"
+                                                                   FontSize="11"
+                                                                   Foreground="#7B8EA9"
+                                                                   TextWrapping="Wrap"
+                                                                   Margin="0,2" />
+                                                        <TextBlock Text="{Binding ExpandedNote}"
+                                                                   FontSize="10.5"
+                                                                   Foreground="#7B8FAE"
+                                                                   TextWrapping="Wrap"
+                                                                   LineHeight="17"
+                                                                   Margin="0,6,0,2" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </StackPanel>
+                                        </Border>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding IsScanTarget}" Value="True">
+                                                <Setter TargetName="RowRoot" Property="Background" Value="#F1F6FF" />
+                                            </DataTrigger>
+                                            <Trigger SourceName="RowRoot" Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="RowRoot" Property="Background" Value="#F7FAFF" />
+                                            </Trigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+
+                        <Border Grid.Row="2" BorderBrush="#E8EFFA" BorderThickness="0,1,0,0" Padding="22,11,22,13">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="&#xE72E;"
+                                               FontFamily="{StaticResource IconFont}"
+                                               FontSize="11"
+                                               Foreground="#7187AA"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,7,0" />
+                                    <TextBlock Text="{loc:Loc FooterNote}"
+                                               FontSize="10.5"
+                                               Foreground="#758AA9"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource GhostButtonStyle}"
+                                            Background="#EEF4FF"
+                                            Foreground="#2357C9"
+                                            Height="28"
+                                            Padding="10,4"
+                                            Click="Tools_Click"
+                                            ToolTip="{loc:Loc OfficialToolsTip}"
+                                            AutomationProperties.Name="{loc:Loc OfficialToolsEntry}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE74D;"
+                                                       FontFamily="{StaticResource IconFont}"
+                                                       FontSize="11"
+                                                       Foreground="#2E6BFF"
+                                                       VerticalAlignment="Center"
+                                                       Margin="0,0,5,0" />
+                                            <TextBlock Text="{loc:Loc OfficialToolsEntry}"
+                                                       FontSize="10.5"
+                                                       FontWeight="SemiBold"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                    <TextBlock Text="{Binding LocationsSummary}"
+                                               FontSize="10.5"
+                                               Foreground="#8394B0"
+                                               Margin="12,0,0,0"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Border>
+                </Grid>
+            </Grid>
+
+            <!-- History view -->
+            <Grid x:Name="HistoryView" MaxWidth="1360" HorizontalAlignment="Center" Visibility="Collapsed">
+                <Grid Margin="26,20,26,22">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="316" />
+                    <ColumnDefinition Width="20" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Style="{StaticResource CardStyle}" Padding="26,24">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <Border Background="#E8F1FF" CornerRadius="10" Padding="10,6" HorizontalAlignment="Left">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE81C;"
+                                           FontFamily="{StaticResource IconFont}"
+                                           FontSize="11"
+                                           Foreground="#2E6BFF"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,6,0" />
+                                <TextBlock Text="{loc:Loc HistoryBadge}" FontSize="11.5" FontWeight="SemiBold" Foreground="#2461D8" />
+                            </StackPanel>
+                        </Border>
+
+                        <StackPanel Grid.Row="1" Margin="0,26,0,0">
+                            <TextBlock Text="{loc:Loc HistoryTotalLabel}" FontSize="12" Foreground="#7186A7" />
+                            <TextBlock Text="{Binding HistoryTotalFreedText}"
+                                       FontFamily="{StaticResource DisplayFont}"
+                                       FontSize="40"
+                                       FontWeight="SemiBold"
+                                       Foreground="#15325F"
+                                       Margin="0,6,0,0" />
+                            <TextBlock Text="{Binding HistoryCountText}"
+                                       FontSize="12"
+                                       Foreground="#798DA9"
+                                       Margin="0,6,0,0" />
+                        </StackPanel>
+
+                        <Border Grid.Row="2" Height="1" Background="#E8EFF9" Margin="0,22,0,14" />
+
+                        <StackPanel Grid.Row="3">
+                            <Grid Margin="0,0,0,13">
+                                <TextBlock Text="{loc:Loc HistoryLastLabel}" FontSize="12" Foreground="#7C90AE" />
+                                <TextBlock Text="{Binding HistoryLastText}" FontSize="12" FontWeight="SemiBold" Foreground="#304A73" HorizontalAlignment="Right" />
+                            </Grid>
+                            <Grid Margin="0,0,0,13">
+                                <TextBlock Text="{loc:Loc HistoryAverageLabel}" FontSize="12" Foreground="#7C90AE" />
+                                <TextBlock Text="{Binding HistoryAverageText}" FontSize="12" FontWeight="SemiBold" Foreground="#304A73" HorizontalAlignment="Right" />
+                            </Grid>
+                            <Grid>
+                                <TextBlock Text="{loc:Loc HistoryStorageLabel}" FontSize="12" Foreground="#7C90AE" />
+                                <TextBlock Text="{loc:Loc HistoryLocalOnly}" FontSize="12" FontWeight="SemiBold" Foreground="#304A73" HorizontalAlignment="Right" />
+                            </Grid>
+                        </StackPanel>
+
+                        <Border Grid.Row="4" Background="#F3F7FF" CornerRadius="12" Padding="13,11">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="&#xE946;"
+                                           FontFamily="{StaticResource IconFont}"
+                                           FontSize="13"
+                                           Foreground="#6680A8"
+                                           VerticalAlignment="Top"
+                                           Margin="0,2,8,0" />
+                                <TextBlock Grid.Column="1"
+                                           Text="{loc:Loc HistoryNote}"
+                                           FontSize="11"
+                                           Foreground="#687E9F"
+                                           TextWrapping="Wrap"
+                                           LineHeight="18" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Border>
+
+                <Border Grid.Column="2" Style="{StaticResource CardStyle}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Grid Margin="24,20,22,12">
+                            <StackPanel>
+                                <TextBlock Text="{loc:Loc HistoryTitle}"
+                                           FontFamily="{StaticResource DisplayFont}"
+                                           FontSize="20"
+                                           FontWeight="SemiBold"
+                                           Foreground="#132746" />
+                                <TextBlock Text="{loc:Loc HistorySubtitle}"
+                                           FontSize="11.5"
+                                           Foreground="#788BA8"
+                                           Margin="0,5,0,0" />
+                            </StackPanel>
+                            <Button HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource DangerGhostButtonStyle}"
+                                    Click="ClearHistory_Click"
+                                    IsEnabled="{Binding HasHistory}"
+                                    AutomationProperties.Name="{loc:Loc ClearHistoryAutomation}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE74D;"
+                                               FontFamily="{StaticResource IconFont}"
+                                               FontSize="11"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,6,0" />
+                                    <TextBlock Text="{loc:Loc ClearHistory}" FontSize="12" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+
+                        <Grid Grid.Row="1" Margin="16,0,10,14">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          Visibility="{Binding HasHistory, Converter={StaticResource BoolToVis}}">
+                                <ItemsControl ItemsSource="{Binding HistoryEntries}" Margin="8,0,8,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="#F7FAFF"
+                                                    BorderBrush="#E5EEFC"
+                                                    BorderThickness="1"
+                                                    CornerRadius="14"
+                                                    Padding="14,12"
+                                                    Margin="0,0,0,10">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Border Width="40" Height="40" CornerRadius="13" Background="#E8F1FF" VerticalAlignment="Center">
+                                                        <TextBlock Text="&#xE73E;"
+                                                                   FontFamily="{StaticResource IconFont}"
+                                                                   FontSize="15"
+                                                                   Foreground="#2E6BFF"
+                                                                   HorizontalAlignment="Center"
+                                                                   VerticalAlignment="Center" />
+                                                    </Border>
+                                                    <StackPanel Grid.Column="1" Margin="12,0,12,0" VerticalAlignment="Center">
+                                                        <TextBlock Text="{Binding TimeText}" FontSize="13" FontWeight="SemiBold" Foreground="#1C3358" />
+                                                        <TextBlock Text="{Binding CategorySummary}"
+                                                                   FontSize="11"
+                                                                   Foreground="#687FA1"
+                                                                   Margin="0,4,0,0"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                        <TextBlock Text="{Binding DetailText}"
+                                                                   FontSize="11"
+                                                                   Foreground="#8193AF"
+                                                                   Margin="0,3,0,0"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                                        <TextBlock Text="{Binding FreedText}"
+                                                                   FontFamily="{StaticResource DisplayFont}"
+                                                                   FontSize="18"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="#2464DB"
+                                                                   HorizontalAlignment="Right" />
+                                                        <Border Background="{Binding StatusBackground}"
+                                                                CornerRadius="7"
+                                                                Padding="7,2"
+                                                                Margin="0,5,0,0"
+                                                                HorizontalAlignment="Right">
+                                                            <TextBlock Text="{Binding StatusText}"
+                                                                       FontSize="10"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="{Binding StatusForeground}" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+
+                            <StackPanel VerticalAlignment="Center"
+                                        HorizontalAlignment="Center"
+                                        Visibility="{Binding NoHistory, Converter={StaticResource BoolToVis}}">
+                                <Border Width="78" Height="78" CornerRadius="26" Background="#ECF3FF">
+                                    <TextBlock Text="&#xE81C;"
+                                               FontFamily="{StaticResource IconFont}"
+                                               FontSize="28"
+                                               Foreground="#7DA5EA"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center" />
+                                </Border>
+                                <TextBlock Text="{loc:Loc HistoryEmptyTitle}"
+                                           FontFamily="{StaticResource DisplayFont}"
+                                           FontSize="18"
+                                           FontWeight="SemiBold"
+                                           Foreground="#324C76"
+                                           HorizontalAlignment="Center"
+                                           Margin="0,16,0,0" />
+                                <TextBlock Text="{loc:Loc HistoryEmptyDesc}"
+                                           FontSize="12"
+                                           Foreground="#7C90AE"
+                                           HorizontalAlignment="Center"
+                                           Margin="0,6,0,0" />
+                            </StackPanel>
+                        </Grid>
+                    </Grid>
+                </Border>
+                </Grid>
+            </Grid>
+
+            <!-- Common apps view -->
+            <Grid x:Name="AppsView" MaxWidth="1360" HorizontalAlignment="Center" Visibility="Collapsed">
+                <Grid Margin="26,20,26,22">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="324" />
+                        <ColumnDefinition Width="20" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left preview / review column -->
+                    <Grid Grid.Column="0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="14" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <Border Grid.Row="0" Style="{StaticResource CardStyle}" Padding="24,22,24,20">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <Grid Grid.Row="0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column="0" HorizontalAlignment="Left" Background="#E8F1FF" CornerRadius="10" Padding="10,5">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE721;"
+                                                       FontFamily="{StaticResource IconFont}"
+                                                       FontSize="11"
+                                                       Foreground="#2E6BFF"
+                                                       VerticalAlignment="Center"
+                                                       Margin="0,0,6,0" />
+                                            <TextBlock Text="{loc:Loc AppsBadge}"
+                                                       FontSize="11"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="#2357C9" />
+                                        </StackPanel>
+                                    </Border>
+                                    <TextBlock Text="{loc:Loc AppsBadgeRight}"
+                                               FontSize="10.5"
+                                               Foreground="#8D9DB8"
+                                               VerticalAlignment="Center"
+                                               HorizontalAlignment="Right" />
+                                </Grid>
+
+                                <StackPanel Grid.Row="1" Margin="0,16,0,0">
+                                    <TextBlock Text="{loc:Loc AppsOverviewCaption}" FontSize="12" Foreground="#7186A7" />
+                                    <TextBlock Text="{Binding AppsTotalBytesDisplay}"
+                                               FontFamily="{StaticResource DisplayFont}"
+                                               FontSize="36"
+                                               FontWeight="SemiBold"
+                                               Foreground="#15325F"
+                                               Margin="0,4,0,0" />
+                                    <TextBlock Text="{Binding AppsTotalLocationsDisplay}"
+                                               FontSize="11.5"
+                                               Foreground="#7C90AE"
+                                               Margin="0,3,0,0" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Row="2" Margin="0,12,0,0">
+                                    <TextBlock Text="{Binding AppsStatusMessage}"
+                                               FontSize="11.5"
+                                               Foreground="#5F7394"
+                                               TextWrapping="Wrap"
+                                               LineHeight="19" />
+
+                                    <Border Background="#FFF5E4"
+                                            CornerRadius="10"
+                                            Padding="10,8"
+                                            Margin="0,9,0,0"
+                                            Visibility="{Binding HasRunningApps, Converter={StaticResource BoolToVis}}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0"
+                                                       Text="&#xE7BA;"
+                                                       FontFamily="{StaticResource IconFont}"
+                                                       FontSize="12"
+                                                       Foreground="#B27717"
+                                                       VerticalAlignment="Top"
+                                                       Margin="0,2,7,0" />
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding AppsRunningWarning}"
+                                                       FontSize="10.5"
+                                                       Foreground="#8A5C12"
+                                                       TextWrapping="Wrap"
+                                                       LineHeight="17" />
+                                        </Grid>
+                                    </Border>
+
+                                    <Grid Margin="0,10,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <CheckBox Grid.Column="0"
+                                                  Style="{StaticResource RoundCheckBoxStyle}"
+                                                  IsChecked="{Binding AppsReviewChecked, Mode=TwoWay}"
+                                                  IsEnabled="{Binding CanReviewApps}"
+                                                  VerticalAlignment="Top"
+                                                  Margin="0,1,0,0"
+                                                  AutomationProperties.Name="{loc:Loc AppsReviewCheck}" />
+                                        <TextBlock Grid.Column="1"
+                                                   Text="{loc:Loc AppsReviewCheck}"
+                                                   FontSize="11.5"
+                                                   Foreground="#2D476F"
+                                                   TextWrapping="Wrap"
+                                                   LineHeight="18"
+                                                   Margin="2,0,0,0" />
+                                    </Grid>
+                                    <TextBlock Text="{loc:Loc AppsReviewHint}"
+                                               FontSize="10"
+                                               Foreground="#8394AF"
+                                               TextWrapping="Wrap"
+                                               LineHeight="16"
+                                               Margin="28,4,0,0" />
+                                    <Border Height="1" Background="#E8EFFA" Margin="0,12,0,10" />
+                                    <TextBlock Text="{loc:Loc AppsSupportedHint}"
+                                               FontSize="10"
+                                               Foreground="#8394AF"
+                                               TextWrapping="Wrap"
+                                               LineHeight="16" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Row="3" Margin="0,12,0,0">
+                                    <Button Style="{StaticResource PrimaryButtonStyle}"
+                                            Click="AppsClean_Click"
+                                            IsEnabled="{Binding CanCleanApps}"
+                                            Height="48"
+                                            AutomationProperties.Name="{loc:Loc AppsCleanButton}">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock Text="&#xE74D;"
+                                                       FontFamily="{StaticResource IconFont}"
+                                                       FontSize="13"
+                                                       VerticalAlignment="Center"
+                                                       Margin="0,0,7,0" />
+                                            <TextBlock Text="{loc:Loc AppsCleanButton}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <Border Margin="8,0,0,0"
+                                                    VerticalAlignment="Center"
+                                                    Background="#30FFFFFF"
+                                                    CornerRadius="8"
+                                                    Padding="7,3">
+                                                <TextBlock Text="{Binding SelectedAppsBytesDisplay}"
+                                                           FontSize="11"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="#FFFFFF" />
+                                            </Border>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource SecondaryButtonStyle}"
+                                            Height="42"
+                                            Margin="0,10,0,0"
+                                            Click="ScanApps_Click"
+                                            IsEnabled="{Binding CanScanApps}"
+                                            AutomationProperties.Name="{Binding AppsScanButtonText}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE72C;"
+                                                       FontFamily="{StaticResource IconFont}"
+                                                       FontSize="12"
+                                                       VerticalAlignment="Center"
+                                                       Margin="0,0,8,0" />
+                                            <TextBlock Text="{Binding AppsScanButtonText}" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="16,12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Width="36" Height="36" CornerRadius="12" Background="#E8F1FF" VerticalAlignment="Center">
+                                    <TextBlock Text="&#xE72E;"
+                                               FontFamily="{StaticResource IconFont}"
+                                               FontSize="14"
+                                               Foreground="#2E6BFF"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{loc:Loc AppsSafeTitle}"
+                                               FontSize="12.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="#223A61" />
+                                    <TextBlock Text="{loc:Loc AppsSafeShort}"
+                                               FontSize="10.5"
+                                               Foreground="#7B8DA9"
+                                               Margin="0,3,0,0"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- Right app preview list -->
+                    <Border Grid.Column="2" Style="{StaticResource CardStyle}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <Grid Margin="22,20,22,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{loc:Loc NavApps}"
+                                                   FontFamily="{StaticResource DisplayFont}"
+                                                   FontSize="20"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#132746" />
+                                        <Border Background="#EAF2FF"
+                                                CornerRadius="8"
+                                                Padding="8,3"
+                                                Margin="10,2,0,0"
+                                                VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding AppsSummaryText}" FontSize="11" Foreground="#50658A" />
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock Text="{loc:Loc AppsHeaderSubtitle}"
+                                               FontSize="11.5"
+                                               Foreground="#7A8DA9"
+                                               TextWrapping="Wrap"
+                                               Margin="0,5,12,0" />
+                                </StackPanel>
+
+                                <Button Grid.Column="1"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Center"
+                                        Click="AppsSelectAll_Click"
+                                        IsEnabled="{Binding CanSelectAllApps}"
+                                        Cursor="Hand"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        FocusVisualStyle="{x:Null}"
+                                        AutomationProperties.Name="{Binding AppsSelectAllLabel}">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <StackPanel Orientation="Horizontal" Background="Transparent">
+                                                <Grid Width="20" Height="20">
+                                                    <Border x:Name="Box"
+                                                            CornerRadius="6"
+                                                            Background="#FFFFFF"
+                                                            BorderBrush="#C2D3EE"
+                                                            BorderThickness="1.5" />
+                                                    <TextBlock x:Name="CheckGlyph"
+                                                               Text="&#xE73E;"
+                                                               FontFamily="{StaticResource IconFont}"
+                                                               FontSize="11"
+                                                               Foreground="#FFFFFF"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center"
+                                                               Visibility="Collapsed" />
+                                                    <Border x:Name="Dash"
+                                                            Width="9"
+                                                            Height="2"
+                                                            CornerRadius="1"
+                                                            Background="#FFFFFF"
+                                                            HorizontalAlignment="Center"
+                                                            VerticalAlignment="Center"
+                                                            Visibility="Collapsed" />
+                                                </Grid>
+                                                <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center" />
+                                            </StackPanel>
+                                            <ControlTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding AppsSelectAllState}" Value="True">
+                                                    <Setter TargetName="Box" Property="Background" Value="#2E6BFF" />
+                                                    <Setter TargetName="Box" Property="BorderBrush" Value="#2E6BFF" />
+                                                    <Setter TargetName="CheckGlyph" Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding AppsSelectAllState}" Value="{x:Null}">
+                                                    <Setter TargetName="Box" Property="Background" Value="#2E6BFF" />
+                                                    <Setter TargetName="Box" Property="BorderBrush" Value="#2E6BFF" />
+                                                    <Setter TargetName="Dash" Property="Visibility" Value="Visible" />
+                                                </DataTrigger>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Box" Property="BorderBrush" Value="#2E6BFF" />
+                                                </Trigger>
+                                                <Trigger Property="IsEnabled" Value="False">
+                                                    <Setter Property="Opacity" Value="0.4" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                    <TextBlock Text="{Binding AppsSelectAllLabel}" FontSize="12.5" Foreground="#3F577D" VerticalAlignment="Center" />
+                                </Button>
+                            </Grid>
+
+                            <ScrollViewer Grid.Row="1"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          Padding="0,0,4,0"
+                                          Margin="12,0,10,0">
+                                <ItemsControl ItemsSource="{Binding Apps}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Padding="10,11,8,10"
+                                                    CornerRadius="14"
+                                                    Background="Transparent"
+                                                    Opacity="{Binding RowOpacity}">
+                                                <StackPanel>
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="30" />
+                                                            <ColumnDefinition Width="44" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="30" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <CheckBox Grid.Column="0"
+                                                                  Style="{StaticResource RoundCheckBoxStyle}"
+                                                                  IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                                  IsEnabled="{Binding CanToggle}"
+                                                                  VerticalAlignment="Center"
+                                                                  AutomationProperties.Name="{Binding SelectionAutomationName}" />
+                                                        <Border Grid.Column="1"
+                                                                Width="42"
+                                                                Height="42"
+                                                                CornerRadius="13"
+                                                                Background="{Binding IconBackground}"
+                                                                HorizontalAlignment="Left"
+                                                                VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding BadgeText}"
+                                                                       FontFamily="{StaticResource BodyFont}"
+                                                                       FontSize="15"
+                                                                       FontWeight="Bold"
+                                                                       Foreground="{Binding IconForeground}"
+                                                                       HorizontalAlignment="Center"
+                                                                       VerticalAlignment="Center" />
+                                                        </Border>
+                                                        <StackPanel Grid.Column="2" Margin="12,0,8,0" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Name}"
+                                                                       FontSize="14.5"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="#152A4A"
+                                                                       TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock Text="{Binding StatusLine}"
+                                                                       FontSize="11"
+                                                                       Foreground="{Binding StatusBrush}"
+                                                                       Margin="0,3,0,0"
+                                                                       TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock Text="{Binding DataDirectoryDisplay}"
+                                                                       FontSize="10.5"
+                                                                       Foreground="#7B8DA9"
+                                                                       Margin="0,2,0,0"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       ToolTip="{Binding DataDirectoryTooltip}" />
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,4,0">
+                                                            <TextBlock Text="{Binding SizeDisplay}"
+                                                                       FontSize="15"
+                                                                       FontWeight="Bold"
+                                                                       Foreground="{Binding SizeBrush}"
+                                                                       HorizontalAlignment="Right" />
+                                                            <TextBlock Text="{Binding VariantDisplay}"
+                                                                       FontSize="10"
+                                                                       Foreground="#8494AF"
+                                                                       HorizontalAlignment="Right"
+                                                                       MaxWidth="150"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       Margin="0,3,0,0" />
+                                                        </StackPanel>
+                                                        <Button Grid.Column="4"
+                                                                Style="{StaticResource IconButtonStyle}"
+                                                                Width="28"
+                                                                Height="28"
+                                                                Click="ExpandApp_Click"
+                                                                ToolTip="{loc:Loc ViewLocationsTip}"
+                                                                AutomationProperties.Name="{Binding ExpandAutomationName}">
+                                                            <TextBlock FontFamily="{StaticResource IconFont}" FontSize="10" Foreground="#6C80A0">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Text" Value="&#xE70D;" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsExpanded}" Value="True">
+                                                                                <Setter Property="Text" Value="&#xE70E;" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                        </Button>
+                                                    </Grid>
+
+                                                    <Border Visibility="{Binding IsExpanded, Converter={StaticResource BoolToVis}}"
+                                                            Margin="84,9,4,2"
+                                                            Background="#F5F8FF"
+                                                            CornerRadius="10"
+                                                            Padding="12,10">
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding InstallInfoText}"
+                                                                       FontSize="11"
+                                                                       Foreground="#50658A"
+                                                                       TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock Text="{Binding DataInfoText}"
+                                                                       FontSize="11"
+                                                                       Foreground="#50658A"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       ToolTip="{Binding DataDirectoryTooltip}"
+                                                                       Margin="0,3,0,0" />
+                                                            <TextBlock Text="{Binding VariantInfoText}"
+                                                                       FontSize="11"
+                                                                       Foreground="#50658A"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       Margin="0,3,0,0" />
+
+                                                            <Border Visibility="{Binding ShowManualDataHelp, Converter={StaticResource BoolToVis}}"
+                                                                    Background="#FFF8E8"
+                                                                    BorderBrush="#F0DFBD"
+                                                                    BorderThickness="1"
+                                                                    CornerRadius="8"
+                                                                    Padding="10,8"
+                                                                    Margin="0,8,0,0">
+                                                                <StackPanel>
+                                                                    <TextBlock Text="{Binding ManualDataHelpTitle}"
+                                                                               FontSize="11"
+                                                                               FontWeight="SemiBold"
+                                                                               Foreground="#6B5320"
+                                                                               TextWrapping="Wrap" />
+                                                                    <TextBlock Text="{Binding ManualDataHelpText}"
+                                                                               FontSize="10.5"
+                                                                               Foreground="#75633F"
+                                                                               TextWrapping="Wrap"
+                                                                               LineHeight="16"
+                                                                               Margin="0,2,0,0" />
+                                                                    <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
+                                                                        <Button Style="{StaticResource SecondaryButtonStyle}"
+                                                                                Content="{Binding ManualDataActionText}"
+                                                                                Height="30"
+                                                                                MinHeight="28"
+                                                                                Padding="10,0"
+                                                                                FontSize="11"
+                                                                                Click="PickAppDataFolder_Click"
+                                                                                IsEnabled="{Binding IsDataEditingEnabled}"
+                                                                                AutomationProperties.Name="{Binding PickDataFolderAutomationName}" />
+                                                                        <Button Style="{StaticResource GhostButtonStyle}"
+                                                                                Content="{loc:Loc AppsResetDataDir}"
+                                                                                Height="30"
+                                                                                Padding="9,0"
+                                                                                FontSize="11"
+                                                                                Margin="6,0,0,0"
+                                                                                Click="ResetAppDataFolder_Click"
+                                                                                IsEnabled="{Binding IsDataEditingEnabled}"
+                                                                                Visibility="{Binding HasCustomDataRoot, Converter={StaticResource BoolToVis}}"
+                                                                                AutomationProperties.Name="{loc:Loc AppsResetDataDir}" />
+                                                                    </StackPanel>
+                                                                </StackPanel>
+                                                            </Border>
+
+                                                            <TextBlock Text="{loc:Loc AppsTargetsHeader}"
+                                                                       Visibility="{Binding HasTargets, Converter={StaticResource BoolToVis}}"
+                                                                       FontSize="11"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="#344C73"
+                                                                       TextWrapping="Wrap"
+                                                                       Margin="0,10,0,2" />
+                                                            <ItemsControl ItemsSource="{Binding Targets}"
+                                                                          Margin="0,2,0,0"
+                                                                          Visibility="{Binding HasTargets, Converter={StaticResource BoolToVis}}">
+                                                                <ItemsControl.ItemTemplate>
+                                                                    <DataTemplate>
+                                                                        <Grid Margin="0,4">
+                                                                            <Grid.ColumnDefinitions>
+                                                                                <ColumnDefinition Width="24" />
+                                                                                <ColumnDefinition Width="*" />
+                                                                                <ColumnDefinition Width="Auto" />
+                                                                            </Grid.ColumnDefinitions>
+                                                                            <CheckBox Grid.Column="0"
+                                                                                      Style="{StaticResource RoundCheckBoxStyle}"
+                                                                                      IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                                                      IsEnabled="{Binding CanToggle}"
+                                                                                      VerticalAlignment="Center"
+                                                                                      AutomationProperties.Name="{Binding SelectionAutomationName}" />
+                                                                            <StackPanel Grid.Column="1" Margin="8,0,8,0">
+                                                                                <TextBlock Text="{Binding DisplayName}"
+                                                                                           FontSize="11.5"
+                                                                                           FontWeight="SemiBold"
+                                                                                           Foreground="#344C73"
+                                                                                           TextTrimming="CharacterEllipsis" />
+                                                                                <TextBlock Text="{Binding Path}"
+                                                                                           FontSize="10"
+                                                                                           Foreground="#8394AF"
+                                                                                           TextTrimming="CharacterEllipsis"
+                                                                                           ToolTip="{Binding FullPath}"
+                                                                                           Margin="0,1,0,0" />
+                                                                            </StackPanel>
+                                                                            <StackPanel Grid.Column="2" Margin="14,0,0,0" VerticalAlignment="Center">
+                                                                                <TextBlock Text="{Binding SizeDisplay}"
+                                                                                           FontSize="11.5"
+                                                                                           FontWeight="SemiBold"
+                                                                                           Foreground="#2E4B78"
+                                                                                           HorizontalAlignment="Right" />
+                                                                                <TextBlock Text="{Binding MetaDisplay}"
+                                                                                           FontSize="10"
+                                                                                           Foreground="#8899B3"
+                                                                                           HorizontalAlignment="Right"
+                                                                                           Margin="0,1,0,0" />
+                                                                            </StackPanel>
+                                                                        </Grid>
+                                                                    </DataTemplate>
+                                                                </ItemsControl.ItemTemplate>
+                                                            </ItemsControl>
+                                                            <TextBlock Text="{Binding EmptyTargetsHint}"
+                                                                       Visibility="{Binding NoTargets, Converter={StaticResource BoolToVis}}"
+                                                                       FontSize="10.5"
+                                                                       Foreground="#7B8EA9"
+                                                                       TextWrapping="Wrap"
+                                                                       Margin="0,8,0,0" />
+
+                                                            <Border Background="#EEF4FF" CornerRadius="8" Padding="10,7" Margin="0,10,0,0">
+                                                                <StackPanel>
+                                                                    <TextBlock Text="{Binding SafeNote}"
+                                                                               FontSize="10.5"
+                                                                               Foreground="#4C6490"
+                                                                               TextWrapping="Wrap"
+                                                                               LineHeight="16" />
+                                                                    <TextBlock Text="{Binding BoundaryNote}"
+                                                                               FontSize="10"
+                                                                               Foreground="#7186A7"
+                                                                               TextWrapping="Wrap"
+                                                                               LineHeight="15"
+                                                                               Margin="0,3,0,0" />
+                                                                </StackPanel>
+                                                            </Border>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+
+                            <Border Grid.Row="2" BorderBrush="#E8EFFA" BorderThickness="0,1,0,0" Padding="22,11,22,13">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <TextBlock Text="&#xE72E;"
+                                                   FontFamily="{StaticResource IconFont}"
+                                                   FontSize="11"
+                                                   Foreground="#7187AA"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,7,0" />
+                                        <TextBlock Text="{loc:Loc AppsFooterNote}"
+                                                   FontSize="10.5"
+                                                   Foreground="#758AA9"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding AppsFooterSummary}"
+                                               FontSize="10.5"
+                                               Foreground="#8394B0"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- Advanced tools view (read-only tools, separate from safe cleanup) -->
+            <Grid x:Name="AdvancedView" MaxWidth="1360" HorizontalAlignment="Center" Visibility="Collapsed">
+                <Grid.Resources>
+                    <Style x:Key="AdvancedToolOptionStyle" TargetType="RadioButton">
+                        <Setter Property="Background" Value="#F5F8FF" />
+                        <Setter Property="BorderBrush" Value="Transparent" />
+                        <Setter Property="BorderThickness" Value="1" />
+                        <Setter Property="Cursor" Value="Hand" />
+                        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="RadioButton">
+                                    <Border x:Name="Root"
+                                            Background="{TemplateBinding Background}"
+                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                            BorderThickness="{TemplateBinding BorderThickness}"
+                                            CornerRadius="12"
+                                            Padding="12,7">
+                                        <ContentPresenter />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsChecked" Value="True">
+                                            <Setter TargetName="Root" Property="Background" Value="#EAF2FF" />
+                                            <Setter TargetName="Root" Property="BorderBrush" Value="#B9D1FF" />
+                                        </Trigger>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Root" Property="BorderBrush" Value="#B9D1FF" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Grid.Resources>
+                <Grid Margin="26,20,26,22">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="324" />
+                        <ColumnDefinition Width="20" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left: tool selection -->
+                    <Grid Grid.Column="0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="14" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <Border Grid.Row="0" Style="{StaticResource CardStyle}" Padding="24,22,24,20">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <Grid Grid.Row="0">
+                                    <Border HorizontalAlignment="Left" Background="#E8F1FF" CornerRadius="10" Padding="10,5">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE713;"
+                                                       FontFamily="{StaticResource IconFont}"
+                                                       FontSize="11"
+                                                       Foreground="#2E6BFF"
+                                                       VerticalAlignment="Center"
+                                                       Margin="0,0,6,0" />
+                                            <TextBlock Text="{Binding Advanced.Badge}"
+                                                       FontSize="11"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="#2357C9" />
+                                        </StackPanel>
+                                    </Border>
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding Advanced.BadgeRight}"
+                                               FontSize="10.5"
+                                               Foreground="#8D9DB8"
+                                               VerticalAlignment="Center"
+                                               HorizontalAlignment="Right"
+                                               TextTrimming="CharacterEllipsis"
+                                               Margin="8,0,0,0" />
+                                </Grid>
+
+                                <StackPanel Grid.Row="1" Margin="0,14,0,0">
+                                    <TextBlock Text="{loc:Loc AdvancedToolboxTitle}"
+                                               FontFamily="{StaticResource DisplayFont}"
+                                               FontSize="20"
+                                               FontWeight="SemiBold"
+                                               Foreground="#132746" />
+                                    <TextBlock Text="{Binding Advanced.Intro}"
+                                               FontSize="11.5"
+                                               Foreground="#5F7394"
+                                               TextWrapping="Wrap"
+                                               LineHeight="18"
+                                               Margin="0,5,0,0" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Row="2" Margin="0,10,0,0">
+                                    <RadioButton GroupName="AdvancedTools"
+                                                 Style="{StaticResource AdvancedToolOptionStyle}"
+                                                 IsChecked="{Binding Advanced.IsLargeFilesSelected, Mode=OneWay}"
+                                                 Checked="AdvancedTool_Checked"
+                                                 Tag="LargeFiles"
+                                                 AutomationProperties.Name="{loc:Loc AdvancedLargeTitle}"
+                                                 Margin="0,0,0,5">
+                                        <StackPanel>
+                                            <TextBlock Text="{loc:Loc AdvancedLargeTitle}" FontSize="12" FontWeight="SemiBold" Foreground="#223A61" />
+                                            <TextBlock Text="{loc:Loc AdvancedLargeDesc}" FontSize="9.5" Foreground="#7186A7" TextWrapping="Wrap" LineHeight="14" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                    <RadioButton GroupName="AdvancedTools"
+                                                 Style="{StaticResource AdvancedToolOptionStyle}"
+                                                 IsChecked="{Binding Advanced.IsDuplicatesSelected, Mode=OneWay}"
+                                                 Checked="AdvancedTool_Checked"
+                                                 Tag="Duplicates"
+                                                 AutomationProperties.Name="{loc:Loc AdvancedDupTitle}"
+                                                 Margin="0,0,0,5">
+                                        <StackPanel>
+                                            <TextBlock Text="{loc:Loc AdvancedDupTitle}" FontSize="12" FontWeight="SemiBold" Foreground="#223A61" />
+                                            <TextBlock Text="{loc:Loc AdvancedDupDesc}" FontSize="9.5" Foreground="#7186A7" TextWrapping="Wrap" LineHeight="14" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                    <RadioButton GroupName="AdvancedTools"
+                                                 Style="{StaticResource AdvancedToolOptionStyle}"
+                                                 IsChecked="{Binding Advanced.IsLeftoversSelected, Mode=OneWay}"
+                                                 Checked="AdvancedTool_Checked"
+                                                 Tag="Leftovers"
+                                                 AutomationProperties.Name="{loc:Loc AdvancedLeftTitle}">
+                                        <StackPanel>
+                                            <TextBlock Text="{loc:Loc AdvancedLeftTitle}" FontSize="12" FontWeight="SemiBold" Foreground="#223A61" />
+                                            <TextBlock Text="{loc:Loc AdvancedLeftDesc}" FontSize="9.5" Foreground="#7186A7" TextWrapping="Wrap" LineHeight="14" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                    <Border Margin="0,10,0,0"
+                                            Background="#FFF5E4"
+                                            CornerRadius="10"
+                                            Padding="10,8"
+                                            Visibility="{Binding Advanced.ShowElevationPrompt, Converter={StaticResource BoolToVis}}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Advanced.ElevationHint}"
+                                                       FontSize="10"
+                                                       Foreground="#8A5C12"
+                                                       TextWrapping="Wrap"
+                                                       LineHeight="15" />
+                                            <Button Style="{StaticResource GhostButtonStyle}"
+                                                    Content="{Binding Advanced.ElevationButtonText}"
+                                                    FontSize="10.5"
+                                                    Padding="8,3"
+                                                    MinHeight="26"
+                                                    Margin="0,5,0,0"
+                                                    HorizontalAlignment="Left"
+                                                    Click="ElevationRestart_Click"
+                                                    AutomationProperties.Name="{Binding Advanced.ElevationButtonText}" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+
+                                <StackPanel Grid.Row="3" Margin="0,12,0,0">
+                                    <Button Style="{StaticResource PrimaryButtonStyle}"
+                                            Height="48"
+                                            Click="AdvancedScan_Click"
+                                            IsEnabled="{Binding Advanced.CanScan}"
+                                            AutomationProperties.Name="{Binding Advanced.PrimaryButtonText}">
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <TextBlock Text="&#xE721;"
+                                                       FontFamily="{StaticResource IconFont}"
+                                                       FontSize="13"
+                                                       VerticalAlignment="Center"
+                                                       Margin="0,0,8,0" />
+                                            <TextBlock Text="{Binding Advanced.PrimaryButtonText}" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="16,12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Width="36" Height="36" CornerRadius="12" Background="#FFF5E4" VerticalAlignment="Top">
+                                    <TextBlock Text="&#xE72E;"
+                                               FontFamily="{StaticResource IconFont}"
+                                               FontSize="14"
+                                               Foreground="#B27717"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center" />
+                                </Border>
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding Advanced.SafetyNote}"
+                                           FontSize="10.5"
+                                           Foreground="#7186A7"
+                                           TextWrapping="Wrap"
+                                           LineHeight="16"
+                                           Margin="10,0,0,0"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- Right: tool results -->
+                    <Border Grid.Column="2" Style="{StaticResource CardStyle}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <Grid Margin="22,20,22,12">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <StackPanel Grid.Row="0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{Binding Advanced.ToolTitle}"
+                                                   FontFamily="{StaticResource DisplayFont}"
+                                                   FontSize="20"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#132746" />
+                                        <Border Background="#EAF2FF"
+                                                CornerRadius="8"
+                                                Padding="8,3"
+                                                Margin="10,2,0,0"
+                                                VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Advanced.ResultSummary}" FontSize="11" Foreground="#50658A" />
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding Advanced.ToolDescription}"
+                                               FontSize="11.5"
+                                               Foreground="#7A8DA9"
+                                               TextWrapping="Wrap"
+                                               Margin="0,5,0,0" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="1"
+                                            Orientation="Horizontal"
+                                            HorizontalAlignment="Right"
+                                            Margin="0,8,0,0"
+                                            Visibility="{Binding Advanced.ShowResidualActions, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="{Binding Advanced.SelectedResidualSummary}"
+                                               FontSize="10.5"
+                                               Foreground="#7A8DA9"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,8,0" />
+                                    <Button Style="{StaticResource GhostButtonStyle}"
+                                            Content="{Binding Advanced.ResidualSelectAllLabel}"
+                                            FontSize="11"
+                                            Padding="8,4"
+                                            MinHeight="28"
+                                            IsEnabled="{Binding Advanced.CanSelectResiduals}"
+                                            Click="ResidualSelectAll_Click"
+                                            AutomationProperties.Name="{Binding Advanced.ResidualSelectAllLabel}" />
+                                    <Button Style="{StaticResource DangerButtonStyle}"
+                                            Content="{Binding Advanced.ResidualDisposeButtonText}"
+                                            FontSize="11.5"
+                                            Height="32"
+                                            MinHeight="30"
+                                            Padding="10,0"
+                                            Margin="6,0,0,0"
+                                            IsEnabled="{Binding Advanced.CanDisposeResiduals}"
+                                            Click="AdvancedDispose_Click"
+                                            AutomationProperties.Name="{Binding Advanced.ResidualDisposeButtonText}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <ScrollViewer Grid.Row="1"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          Padding="0,0,4,0"
+                                          Margin="12,0,10,0">
+                                <Grid Margin="10,0,6,10">
+                                    <TextBlock Text="{Binding Advanced.EmptyStateText}"
+                                               Visibility="{Binding Advanced.ShowEmptyState, Converter={StaticResource BoolToVis}}"
+                                               FontSize="12.5"
+                                               Foreground="#7B8EA9"
+                                               TextWrapping="Wrap"
+                                               TextAlignment="Center"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               Margin="20,40,20,20" />
+
+                                    <ItemsControl ItemsSource="{Binding Advanced.LargeFiles}"
+                                                  Visibility="{Binding Advanced.IsLargeFilesSelected, Converter={StaticResource BoolToVis}}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="#F7FAFF" CornerRadius="10" Padding="10,8" Margin="0,4">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" Foreground="#344C73" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}" />
+                                                            <TextBlock Text="{Binding Path}" FontSize="10" Foreground="#8394AF" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}" />
+                                                            <TextBlock Text="{Binding ModifiedDisplay}" FontSize="9.5" Foreground="#9AA9C0" />
+                                                        </StackPanel>
+                                                        <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding SizeDisplay}" FontSize="12.5" FontWeight="Bold" Foreground="#2E4B78" HorizontalAlignment="Right" />
+                                                            <Button Style="{StaticResource GhostButtonStyle}"
+                                                                    Content="{loc:Loc AdvancedOpenFolder}"
+                                                                    FontSize="10.5"
+                                                                    Padding="8,3"
+                                                                    Margin="0,4,0,0"
+                                                                    HorizontalAlignment="Right"
+                                                                    Click="OpenLargeFileFolder_Click"
+                                                                    AutomationProperties.Name="{loc:Loc AdvancedOpenFolder}" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <ItemsControl ItemsSource="{Binding Advanced.DuplicateGroups}"
+                                                  Visibility="{Binding Advanced.IsDuplicatesSelected, Converter={StaticResource BoolToVis}}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="#F7FAFF" CornerRadius="10" Padding="10,8" Margin="0,4">
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Header}" FontSize="12" FontWeight="SemiBold" Foreground="#344C73" />
+                                                        <ItemsControl ItemsSource="{Binding Files}" Margin="0,4,0,0">
+                                                            <ItemsControl.ItemTemplate>
+                                                                <DataTemplate>
+                                                                    <Grid Margin="0,3">
+                                                                        <Grid.ColumnDefinitions>
+                                                                            <ColumnDefinition Width="*" />
+                                                                            <ColumnDefinition Width="Auto" />
+                                                                        </Grid.ColumnDefinitions>
+                                                                        <StackPanel>
+                                                                            <TextBlock Text="{Binding Name}" FontSize="11" FontWeight="SemiBold" Foreground="#425A80" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}" />
+                                                                            <TextBlock Text="{Binding Path}" FontSize="9.5" Foreground="#8394AF" TextTrimming="CharacterEllipsis" ToolTip="{Binding Path}" />
+                                                                        </StackPanel>
+                                                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                                                            <TextBlock Text="{Binding SizeDisplay}" FontSize="11" Foreground="#2E4B78" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                                            <Button Style="{StaticResource GhostButtonStyle}"
+                                                                                    Content="{loc:Loc AdvancedOpenFolder}"
+                                                                                    FontSize="10"
+                                                                                    Padding="6,2"
+                                                                                    Click="OpenDuplicateFileFolder_Click"
+                                                                                    AutomationProperties.Name="{loc:Loc AdvancedOpenFolder}" />
+                                                                        </StackPanel>
+                                                                    </Grid>
+                                                                </DataTemplate>
+                                                            </ItemsControl.ItemTemplate>
+                                                        </ItemsControl>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <ItemsControl ItemsSource="{Binding Advanced.Leftovers}"
+                                                  Visibility="{Binding Advanced.IsLeftoversSelected, Converter={StaticResource BoolToVis}}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Background="#F7FAFF" CornerRadius="10" Padding="10,8" Margin="0,4">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <CheckBox Grid.Column="0"
+                                                                  Style="{StaticResource RoundCheckBoxStyle}"
+                                                                  IsChecked="{Binding IsChecked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                                  IsEnabled="{Binding CanDispose}"
+                                                                  VerticalAlignment="Center"
+                                                                  Margin="0,0,10,0"
+                                                                  AutomationProperties.Name="{Binding Title}" />
+                                                        <StackPanel Grid.Column="1">
+                                                            <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" Foreground="#344C73" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
+                                                            <TextBlock Text="{Binding Meta}" FontSize="10" Foreground="#8394AF" TextTrimming="CharacterEllipsis" ToolTip="{Binding Meta}" />
+                                                            <TextBlock Text="{Binding ReasonText}" FontSize="10.5" Foreground="#B27717" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                                            <Border Background="#FFF0D6"
+                                                                    CornerRadius="6"
+                                                                    Padding="5,1"
+                                                                    HorizontalAlignment="Left"
+                                                                    Margin="0,3,0,0"
+                                                                    Visibility="{Binding ShowElevationTag, Converter={StaticResource BoolToVis}}">
+                                                                <TextBlock Text="{loc:Loc ResidualNeedsAdminTag}" FontSize="9.5" Foreground="#9A640D" />
+                                                            </Border>
+                                                            <TextBlock Text="{Binding Location}" FontSize="10" Foreground="#8394AF" TextTrimming="CharacterEllipsis" ToolTip="{Binding Location}" Margin="0,2,0,0" />
+                                                            <TextBlock Text="{Binding Source}" FontSize="9.5" Foreground="#9AA9C0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Source}" Margin="0,1,0,0" />
+                                                        </StackPanel>
+                                                        <Button Grid.Column="2"
+                                                                Style="{StaticResource GhostButtonStyle}"
+                                                                Content="{loc:Loc AdvancedOpenFolder}"
+                                                                FontSize="10"
+                                                                Padding="6,2"
+                                                                Margin="8,0,0,0"
+                                                                VerticalAlignment="Center"
+                                                                Visibility="{Binding CanOpen, Converter={StaticResource BoolToVis}}"
+                                                                Click="OpenResidualLocation_Click"
+                                                                AutomationProperties.Name="{loc:Loc AdvancedOpenFolder}" />
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </Grid>
+                            </ScrollViewer>
+
+                            <Border Grid.Row="2" BorderBrush="#E8EFFA" BorderThickness="0,1,0,0" Padding="22,11,22,13">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{Binding Advanced.FooterNote}"
+                                               FontSize="10.5"
+                                               Foreground="#758AA9"
+                                               TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding Advanced.ResultSummary}"
+                                               FontSize="10.5"
+                                               Foreground="#8394B0"
+                                               Margin="12,0,0,0"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <!-- Confirm clean overlay -->
+        <Grid x:Name="ConfirmOverlay"
+              Grid.RowSpan="2"
+              Background="#8A0B1730"
+              Visibility="Collapsed"
+              Panel.ZIndex="20"
+              shell:WindowChrome.IsHitTestVisibleInChrome="True"
+              MouseLeftButtonDown="ConfirmOverlay_MouseLeftButtonDown">
+            <Border Width="452"
+                    Background="#FFFFFF"
+                    CornerRadius="24"
+                    Padding="28,26,28,24"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    MouseLeftButtonDown="ModalCard_MouseLeftButtonDown">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="36" ShadowDepth="8" Direction="270" Opacity="0.22" Color="#000000" />
+                </Border.Effect>
+                <StackPanel>
+                    <Border Width="52" Height="52" CornerRadius="26" Background="#FFF3DD" HorizontalAlignment="Left">
+                        <TextBlock Text="&#xE74D;"
+                                   FontFamily="{StaticResource IconFont}"
+                                   FontSize="21"
+                                   Foreground="#B27717"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock x:Name="ConfirmTitleText"
+                               Text="{loc:Loc ConfirmTitle}"
+                               FontFamily="{StaticResource DisplayFont}"
+                               FontSize="22"
+                               FontWeight="SemiBold"
+                               Foreground="#14264A"
+                               Margin="0,16,0,0" />
+                    <TextBlock x:Name="ConfirmSummaryText"
+                               FontSize="12.5"
+                               Foreground="#5F7394"
+                               TextWrapping="Wrap"
+                               Margin="0,8,0,0" />
+
+                    <Border Background="#F5F8FF" CornerRadius="12" Padding="14,10" Margin="0,16,0,0">
+                        <ItemsControl x:Name="ConfirmItemsList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,4">
+                                        <TextBlock Text="{Binding Title}" FontSize="12.5" Foreground="#2D476F" />
+                                        <TextBlock Text="{Binding SizeDisplay}"
+                                                   FontSize="12.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="#17345F"
+                                                   HorizontalAlignment="Right" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </Border>
+
+                    <Border x:Name="RecycleWarningBox"
+                            Background="#FFF5E4"
+                            CornerRadius="12"
+                            Padding="12,10"
+                            Margin="0,12,0,0"
+                            Visibility="Collapsed">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       Text="&#xE7BA;"
+                                       FontFamily="{StaticResource IconFont}"
+                                       FontSize="13"
+                                       Foreground="#B67918"
+                                       VerticalAlignment="Top"
+                                       Margin="0,2,8,0" />
+                            <TextBlock Grid.Column="1"
+                                       Text="{loc:Loc RecycleWarning}"
+                                       FontSize="11.5"
+                                       Foreground="#8A5C12"
+                                       TextWrapping="Wrap"
+                                       LineHeight="18" />
+                        </Grid>
+                    </Border>
+
+                    <TextBlock x:Name="ConfirmSafeNoteText"
+                               Text="{loc:Loc ConfirmSafeNote}"
+                               FontSize="11"
+                               Foreground="#7E91AE"
+                               TextWrapping="Wrap"
+                               LineHeight="18"
+                               Margin="0,14,0,0" />
+
+                    <Grid Margin="0,20,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Content="{loc:Loc ThinkAgain}"
+                                Height="44"
+                                Click="CancelConfirm_Click"
+                                AutomationProperties.Name="{loc:Loc ThinkAgain}" />
+                        <Button Grid.Column="2"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Content="{loc:Loc ConfirmCleanButton}"
+                                Height="44"
+                                Click="ConfirmClean_Click"
+                                AutomationProperties.Name="{loc:Loc ConfirmCleanAutomation}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Clean result overlay -->
+        <Grid x:Name="ResultOverlay"
+              Grid.RowSpan="2"
+              Background="#8A0B1730"
+              Visibility="Collapsed"
+              Panel.ZIndex="21"
+              shell:WindowChrome.IsHitTestVisibleInChrome="True">
+            <Border Width="452"
+                    Background="#FFFFFF"
+                    CornerRadius="24"
+                    Padding="28,26,28,24"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="36" ShadowDepth="8" Direction="270" Opacity="0.22" Color="#000000" />
+                </Border.Effect>
+                <StackPanel>
+                    <Border Width="54" Height="54" CornerRadius="27" Background="#E7F1FF" HorizontalAlignment="Left">
+                        <TextBlock Text="&#xE73E;"
+                                   FontFamily="{StaticResource IconFont}"
+                                   FontSize="21"
+                                   Foreground="#2E6BFF"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock Text="{Binding ResultTitle}"
+                               FontFamily="{StaticResource DisplayFont}"
+                               FontSize="23"
+                               FontWeight="SemiBold"
+                               Foreground="#14264A"
+                               Margin="0,16,0,0" />
+                    <TextBlock Text="{loc:Loc ResultFreedLabel}"
+                               FontSize="12"
+                               Foreground="#7B8EA9"
+                               Margin="0,18,0,0" />
+                    <TextBlock Text="{Binding ResultFreedText}"
+                               FontFamily="{StaticResource DisplayFont}"
+                               FontSize="42"
+                               FontWeight="SemiBold"
+                               Foreground="#2464DB"
+                               Margin="0,2,0,0" />
+                    <Border Background="#F5F8FF" CornerRadius="12" Padding="14,12" Margin="0,14,0,0">
+                        <TextBlock Text="{Binding ResultSummaryText}"
+                                   FontSize="12"
+                                   Foreground="#415C86"
+                                   TextWrapping="Wrap"
+                                   LineHeight="20" />
+                    </Border>
+                    <Border Background="#FFF5E4"
+                            CornerRadius="12"
+                            Padding="12,10"
+                            Margin="0,12,0,0"
+                            Visibility="{Binding HasResultWarning, Converter={StaticResource BoolToVis}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       Text="&#xE7BA;"
+                                       FontFamily="{StaticResource IconFont}"
+                                       FontSize="13"
+                                       Foreground="#B67918"
+                                       VerticalAlignment="Top"
+                                       Margin="0,2,8,0" />
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding ResultWarningText}"
+                                       FontSize="11.5"
+                                       Foreground="#8A5C12"
+                                       TextWrapping="Wrap"
+                                       LineHeight="18" />
+                        </Grid>
+                    </Border>
+                    <TextBlock Text="{loc:Loc ResultRescanNote}"
+                               FontSize="11"
+                               Foreground="#7E91AE"
+                               Margin="0,14,0,0" />
+                    <Button Style="{StaticResource PrimaryButtonStyle}"
+                            Content="{loc:Loc Done}"
+                            Height="46"
+                            Margin="0,18,0,0"
+                            Click="FinishResult_Click"
+                            AutomationProperties.Name="{loc:Loc FinishCleanAutomation}" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Clear history overlay -->
+        <Grid x:Name="HistoryClearOverlay"
+              Grid.RowSpan="2"
+              Background="#8A0B1730"
+              Visibility="Collapsed"
+              Panel.ZIndex="22"
+              shell:WindowChrome.IsHitTestVisibleInChrome="True"
+              MouseLeftButtonDown="HistoryClearOverlay_MouseLeftButtonDown">
+            <Border Width="410"
+                    Background="#FFFFFF"
+                    CornerRadius="24"
+                    Padding="28,26,28,24"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    MouseLeftButtonDown="ModalCard_MouseLeftButtonDown">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="36" ShadowDepth="8" Direction="270" Opacity="0.22" Color="#000000" />
+                </Border.Effect>
+                <StackPanel>
+                    <Border Width="52" Height="52" CornerRadius="26" Background="#FDECEF" HorizontalAlignment="Left">
+                        <TextBlock Text="&#xE81C;"
+                                   FontFamily="{StaticResource IconFont}"
+                                   FontSize="20"
+                                   Foreground="#C25563"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock Text="{loc:Loc ClearHistoryTitle}"
+                               FontFamily="{StaticResource DisplayFont}"
+                               FontSize="22"
+                               FontWeight="SemiBold"
+                               Foreground="#14264A"
+                               Margin="0,16,0,0" />
+                    <TextBlock Text="{loc:Loc ClearHistoryDesc}"
+                               FontSize="12.5"
+                               Foreground="#5F7394"
+                               TextWrapping="Wrap"
+                               LineHeight="21"
+                               Margin="0,8,0,0" />
+                    <Grid Margin="0,22,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="12" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Content="{loc:Loc Cancel}"
+                                Height="44"
+                                Click="CancelClearHistory_Click"
+                                AutomationProperties.Name="{loc:Loc CancelClearHistoryAutomation}" />
+                        <Button Grid.Column="2"
+                                Style="{StaticResource DangerButtonStyle}"
+                                Content="{loc:Loc ConfirmClearHistory}"
+                                Height="44"
+                                Click="ConfirmClearHistory_Click"
+                                AutomationProperties.Name="{loc:Loc ConfirmClearHistoryAutomation}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Built-in system tools overlay -->
+        <Grid x:Name="ToolsOverlay"
+              Grid.RowSpan="2"
+              Background="#8A0B1730"
+              Visibility="Collapsed"
+              Panel.ZIndex="23"
+              shell:WindowChrome.IsHitTestVisibleInChrome="True"
+              MouseLeftButtonDown="ToolsOverlay_MouseLeftButtonDown">
+            <Border Width="520"
+                    Background="#FFFFFF"
+                    CornerRadius="24"
+                    Padding="28,22,28,20"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    MouseLeftButtonDown="ModalCard_MouseLeftButtonDown">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="36" ShadowDepth="8" Direction="270" Opacity="0.22" Color="#000000" />
+                </Border.Effect>
+                <StackPanel>
+                    <Border Width="44" Height="44" CornerRadius="22" Background="#E7F1FF" HorizontalAlignment="Left">
+                        <TextBlock Text="&#xE713;"
+                                   FontFamily="{StaticResource IconFont}"
+                                   FontSize="18"
+                                   Foreground="#2E6BFF"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock Text="{loc:Loc ToolsTitle}"
+                               FontFamily="{StaticResource DisplayFont}"
+                               FontSize="21"
+                               FontWeight="SemiBold"
+                               Foreground="#14264A"
+                               Margin="0,12,0,0" />
+                    <TextBlock Text="{loc:Loc ToolsIntro}"
+                               FontSize="12"
+                               Foreground="#5F7394"
+                               TextWrapping="Wrap"
+                               LineHeight="19"
+                               Margin="0,7,0,0" />
+                    <Border Background="#F5F8FF" CornerRadius="12" Padding="12,10" Margin="0,12,0,0">
+                        <StackPanel>
+                            <TextBlock Text="{loc:Loc ToolsCoverageTitle}"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="#3F577D" />
+                            <TextBlock Text="{loc:Loc ToolsCoverage}"
+                                       FontSize="11"
+                                       Foreground="#5F7394"
+                                       TextWrapping="Wrap"
+                                       LineHeight="17"
+                                       Margin="0,4,0,0" />
+                        </StackPanel>
+                    </Border>
+                    <Button Style="{StaticResource PrimaryButtonStyle}"
+                            Height="42"
+                            Margin="0,13,0,0"
+                            Click="OpenDiskCleanup_Click"
+                            AutomationProperties.Name="{loc:Loc OpenDiskCleanup}">
+                        <StackPanel Orientation="Horizontal">
+                                   <TextBlock Text="&#xE74D;"
+                                       FontFamily="{StaticResource IconFont}"
+                                       FontSize="13"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,8,0" />
+                            <TextBlock Text="{loc:Loc OpenDiskCleanup}" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="StorageSenseButton"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Height="40"
+                            MinHeight="38"
+                            Margin="0,9,0,0"
+                            Click="OpenStorageSense_Click"
+                            AutomationProperties.Name="{loc:Loc OpenStorageSense}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE713;"
+                                       FontFamily="{StaticResource IconFont}"
+                                       FontSize="13"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,10,0" />
+                            <TextBlock Text="{loc:Loc OpenStorageSense}"
+                                       FontSize="13.5"
+                                       FontWeight="Normal"
+                                       VerticalAlignment="Center"
+                                       TextOptions.TextFormattingMode="Ideal" />
+                        </StackPanel>
+                    </Button>
+                    <TextBlock Text="{loc:Loc ToolsOfficialNote}"
+                               FontSize="10.5"
+                               Foreground="#7E91AE"
+                               TextWrapping="Wrap"
+                               LineHeight="16"
+                               Margin="0,10,0,0" />
+                    <Button Style="{StaticResource SecondaryButtonStyle}"
+                            Content="{loc:Loc Close}"
+                            Height="40"
+                            Margin="0,12,0,0"
+                            Click="CloseTools_Click"
+                            AutomationProperties.Name="{loc:Loc CloseToolsAutomation}" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Residual cleanup confirmation overlay -->
+        <Grid x:Name="ResidualConfirmOverlay"
+              Grid.RowSpan="2"
+              Background="#8A0B1730"
+              Visibility="Collapsed"
+              Panel.ZIndex="26"
+              shell:WindowChrome.IsHitTestVisibleInChrome="True"
+              MouseLeftButtonDown="ResidualConfirmOverlay_MouseLeftButtonDown">
+            <Border Width="452"
+                    Background="#FFFFFF"
+                    CornerRadius="24"
+                    Padding="28,24,28,22"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    MouseLeftButtonDown="ModalCard_MouseLeftButtonDown">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="36" ShadowDepth="8" Direction="270" Opacity="0.22" Color="#000000" />
+                </Border.Effect>
+                <StackPanel>
+                    <Border Width="44" Height="44" CornerRadius="22" Background="#FDECEF" HorizontalAlignment="Left">
+                        <TextBlock Text="&#xE74D;"
+                                   FontFamily="{StaticResource IconFont}"
+                                   FontSize="18"
+                                   Foreground="#C45160"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock Text="{loc:Loc AdvancedDisposeConfirmTitle}"
+                               FontFamily="{StaticResource DisplayFont}"
+                               FontSize="20"
+                               FontWeight="SemiBold"
+                               Foreground="#14264A"
+                               Margin="0,12,0,0" />
+                    <TextBlock Text="{loc:Loc AdvancedDisposeConfirmBody}"
+                               FontSize="12"
+                               Foreground="#5F7394"
+                               TextWrapping="Wrap"
+                               LineHeight="19"
+                               Margin="0,7,0,0" />
+                    <TextBlock Text="{Binding Advanced.ResidualElevationConfirmNote}"
+                               Visibility="{Binding Advanced.HasSelectedResidualsNeedingElevation, Converter={StaticResource BoolToVis}}"
+                               FontSize="11"
+                               Foreground="#8A5C12"
+                               TextWrapping="Wrap"
+                               LineHeight="17"
+                               Margin="0,6,0,0" />
+                    <Border Background="#F5F8FF" CornerRadius="12" Padding="12,8" Margin="0,12,0,0">
+                        <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding Advanced.SelectedResidualEntries}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,3">
+                                            <TextBlock Text="{Binding Title}" FontSize="11.5" FontWeight="SemiBold" Foreground="#344C73" TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding ReasonText}" FontSize="10" Foreground="#B27717" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Border>
+                    <Grid Margin="0,16,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button Style="{StaticResource SecondaryButtonStyle}"
+                                Content="{loc:Loc Cancel}"
+                                Height="42"
+                                Margin="0,0,5,0"
+                                Click="ResidualConfirmCancel_Click" />
+                        <Button Grid.Column="1"
+                                Style="{StaticResource DangerButtonStyle}"
+                                Content="{loc:Loc AdvancedDisposeConfirmButton}"
+                                Height="42"
+                                Margin="5,0,0,0"
+                                Click="ResidualConfirmDispose_Click" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Developer donation overlay -->
+        <Grid x:Name="DonateOverlay"
+              Grid.RowSpan="2"
+              Background="#8A0B1730"
+              Visibility="Collapsed"
+              Panel.ZIndex="24"
+              shell:WindowChrome.IsHitTestVisibleInChrome="True"
+              MouseLeftButtonDown="DonateOverlay_MouseLeftButtonDown">
+            <Border Width="432"
+                    Background="#FFFFFF"
+                    CornerRadius="24"
+                    Padding="28,24,28,22"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    MouseLeftButtonDown="ModalCard_MouseLeftButtonDown">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="36" ShadowDepth="8" Direction="270" Opacity="0.22" Color="#000000" />
+                </Border.Effect>
+                <StackPanel>
+                    <Border Width="48" Height="48" CornerRadius="24" Background="#FDECEF" HorizontalAlignment="Left">
+                        <TextBlock Text="&#x2665;"
+                                   FontFamily="Segoe UI Symbol"
+                                   FontSize="20"
+                                   Foreground="#D25A6E"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock Text="{loc:Loc DonateTitle}"
+                               FontFamily="{StaticResource DisplayFont}"
+                               FontSize="22"
+                               FontWeight="SemiBold"
+                               Foreground="#14264A"
+                               Margin="0,14,0,0" />
+                    <TextBlock Text="{loc:Loc DonateIntro}"
+                               FontSize="12.5"
+                               Foreground="#5F7394"
+                               TextWrapping="Wrap"
+                               LineHeight="20"
+                               Margin="0,7,0,0" />
+                    <Border Background="#F5F8FF" CornerRadius="16" Padding="14,12" Margin="0,14,0,0" HorizontalAlignment="Center">
+                        <StackPanel>
+                            <Border Background="#FFFFFF"
+                                    CornerRadius="12"
+                                    Padding="5"
+                                    BorderBrush="#E1EAF8"
+                                    BorderThickness="1"
+                                    HorizontalAlignment="Center">
+                                <Image Source="Assets/donate-alipay.png"
+                                       Width="208"
+                                       Stretch="Uniform"
+                                       RenderOptions.BitmapScalingMode="HighQuality"
+                                       AutomationProperties.Name="{loc:Loc DonateQrAutomation}" />
+                            </Border>
+                            <TextBlock Text="{loc:Loc DonateHint}"
+                                       FontSize="11"
+                                       Foreground="#5F7394"
+                                       TextAlignment="Center"
+                                       TextWrapping="Wrap"
+                                       Margin="0,9,0,0" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Text="{loc:Loc DonateThanks}"
+                               FontSize="11.5"
+                               Foreground="#7E91AE"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center"
+                               LineHeight="18"
+                               Margin="0,10,0,0" />
+                    <Button Style="{StaticResource SecondaryButtonStyle}"
+                            Content="{loc:Loc Close}"
+                            Height="40"
+                            Margin="0,14,0,0"
+                            Click="CloseDonate_Click"
+                            AutomationProperties.Name="{loc:Loc CloseDonateAutomation}" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Toast -->
+        <Border x:Name="Toast"
+                Grid.RowSpan="2"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Bottom"
+                Margin="0,0,0,28"
+                Background="#162642"
+                CornerRadius="12"
+                Padding="16,9"
+                Visibility="Collapsed"
+                IsHitTestVisible="False"
+                Panel.ZIndex="30">
+            <TextBlock x:Name="ToastText" Foreground="#F6FBF9" FontSize="12" />
+        </Border>
+    </Grid>
+</Window>
