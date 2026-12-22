@@ -6,9 +6,9 @@ using System.Security.Principal;
 namespace StarCleaner.App;
 
 /// <summary>
-/// Process-elevation helpers retained for compatibility. The application now
-/// requests administrator rights in its manifest, so IsElevated() is normally
-/// true at startup and the on-demand restart prompt is not shown.
+/// Process-elevation helpers for residual disposal. The application manifest
+/// uses asInvoker for fast normal startup; a UAC prompt is only shown after the
+/// user explicitly clicks "restart as administrator" in the residual check.
 /// </summary>
 internal static class ElevationService
 {
@@ -27,14 +27,15 @@ internal static class ElevationService
         }
     }
 
-    public static bool TryRestartElevated(out bool cancelled, out string? error)
+    public static bool TryRestartElevated(out bool cancelled, out string? error, string? openPageArgument = null)
     {
         cancelled = false;
         error = null;
 
         try
         {
-            var executable = Environment.ProcessPath;
+            var executable = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName
+                             ?? System.Reflection.Assembly.GetEntryAssembly()?.Location;
             if (string.IsNullOrWhiteSpace(executable))
             {
                 error = "cannot resolve the current executable path";
@@ -57,11 +58,25 @@ internal static class ElevationService
                 .Equals("dotnet", StringComparison.OrdinalIgnoreCase)
                 ? 0
                 : 1;
+            var forwarded = new List<string>();
             for (var index = first; index < arguments.Length; index++)
             {
-                startInfo.ArgumentList.Add(arguments[index]);
+                var argument = arguments[index];
+                if (argument.Equals("--open-leftovers", StringComparison.OrdinalIgnoreCase) ||
+                    argument.Equals("--open-apps", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                forwarded.Add(argument);
             }
 
+            if (!string.IsNullOrWhiteSpace(openPageArgument))
+            {
+                forwarded.Add(openPageArgument);
+            }
+
+            startInfo.Arguments = string.Join(" ", forwarded.Select(QuoteArgument));
             Process.Start(startInfo);
             return true;
         }
@@ -75,5 +90,53 @@ internal static class ElevationService
             error = ex.Message;
             return false;
         }
+    }
+
+    private static string QuoteArgument(string argument)
+    {
+        if (string.IsNullOrEmpty(argument))
+        {
+            return "\"\"";
+        }
+
+        if (argument.IndexOfAny(new[] { ' ', '\t', '\n', '\v', '"' }) < 0)
+        {
+            return argument;
+        }
+
+        var builder = new System.Text.StringBuilder();
+        builder.Append('"');
+        var backslashes = 0;
+        foreach (var character in argument)
+        {
+            if (character == '\\')
+            {
+                backslashes++;
+            }
+            else if (character == '"')
+            {
+                builder.Append('\\', backslashes * 2 + 1);
+                builder.Append('"');
+                backslashes = 0;
+            }
+            else
+            {
+                if (backslashes > 0)
+                {
+                    builder.Append('\\', backslashes);
+                    backslashes = 0;
+                }
+
+                builder.Append(character);
+            }
+        }
+
+        if (backslashes > 0)
+        {
+            builder.Append('\\', backslashes * 2);
+        }
+
+        builder.Append('"');
+        return builder.ToString();
     }
 }

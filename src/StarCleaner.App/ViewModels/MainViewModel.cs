@@ -22,7 +22,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
     private readonly SettingsStore _settingsStore;
     private readonly AppCleanupContext _appContext;
     private readonly bool _isSandboxMode;
-    private CleanerEngine _engine;
+    private CleanerEngine? _engine;
 
     private CancellationTokenSource? _activeCts;
     private CancellationTokenSource? _appsCts;
@@ -78,14 +78,16 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
         _appContext = appContext ?? throw new ArgumentNullException(nameof(appContext));
         _isSandboxMode = isSandboxMode;
-        _engine = new CleanerEngine(_catalogFactory(), _recycleBinService);
         Advanced = new AdvancedToolsViewModel(_appContext, _isSandboxMode);
         Update = new UpdateViewModel(_isSandboxMode);
 
         Categories = new ObservableCollection<CategoryViewModel>();
         HistoryEntries = new ObservableCollection<HistoryEntryViewModel>();
         Apps = new ObservableCollection<AppItemViewModel>();
-        RebuildCategories();
+        // Catalog creation probes every installed browser profile and store-app
+        // cache. Use a lightweight shell first so the window can appear while the
+        // real catalog is built on a background thread during the first scan.
+        RebuildCategories(CreateCategoryShells());
         RebuildAppsForLanguage();
 
         _ringValueText = "—";
@@ -99,7 +101,6 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _appsSummaryText = Localization.Get("AppsSummaryNone");
         _appsTotalBytesDisplay = "0 B";
         _appsTotalLocationsDisplay = Localization.Format("AppsOverviewItems", 0);
-        RefreshHistory();
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -443,7 +444,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public async Task InitializeAsync()
     {
+        var historyTask = RefreshHistoryAsync();
         await StartScanAsync();
+        await historyTask;
     }
 
     /// <summary>
@@ -461,11 +464,13 @@ public sealed class MainViewModel : INotifyPropertyChanged
         Localization.Current.SetLanguage(language);
         _settingsStore.SaveLanguage(language);
 
-        _engine = new CleanerEngine(_catalogFactory(), _recycleBinService);
+        // Rebuild the catalog lazily on the next scan so switching language
+        // never blocks the UI thread on package-cache inspection.
+        _engine = null;
         _updatingSelection = true;
         try
         {
-            RebuildCategories();
+            RebuildCategories(CreateCategoryShells());
         }
         finally
         {
@@ -540,6 +545,32 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
         try
         {
+            if (_engine is null)
+            {
+                var catalog = await Task.Run(() => _catalogFactory(), cts.Token).ConfigureAwait(true);
+                if (!ReferenceEquals(_activeCts, cts) || cts.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                _engine = new CleanerEngine(catalog, _recycleBinService);
+                _updatingSelection = true;
+                try
+                {
+                    RebuildCategories();
+                    foreach (var category in Categories)
+                    {
+                        category.ResetForScan();
+                    }
+                }
+                finally
+                {
+                    _updatingSelection = false;
+                }
+
+                NotifySelectionProperties();
+            }
+
             var report = await _engine.ScanAsync(progress, cts.Token).ConfigureAwait(true);
             if (!ReferenceEquals(_activeCts, cts) || cts.IsCancellationRequested)
             {
@@ -741,9 +772,35 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public Task RescanAfterCleanAsync() => StartScanAsync();
 
+    private int _historyLoadVersion;
+
     public void RefreshHistory()
     {
-        var entries = _historyStore.Load();
+        _historyLoadVersion++;
+        ApplyHistory(_historyStore.Load());
+    }
+
+    private async Task RefreshHistoryAsync()
+    {
+        var version = ++_historyLoadVersion;
+        IReadOnlyList<HistoryEntry> entries;
+        try
+        {
+            entries = await Task.Run(() => _historyStore.Load()).ConfigureAwait(true);
+        }
+        catch
+        {
+            entries = Array.Empty<HistoryEntry>();
+        }
+
+        if (version == _historyLoadVersion)
+        {
+            ApplyHistory(entries);
+        }
+    }
+
+    private void ApplyHistory(IReadOnlyList<HistoryEntry> entries)
+    {
         HistoryEntries.Clear();
         foreach (var entry in entries)
         {
@@ -1252,15 +1309,43 @@ public sealed class MainViewModel : INotifyPropertyChanged
         ScanReport? Report,
         HashSet<string> RunningNames);
 
-    private void RebuildCategories()
+    private void RebuildCategories() =>
+        RebuildCategories(_engine?.Catalog.Categories ?? CreateCategoryShells());
+
+    private void RebuildCategories(IReadOnlyList<CleanCategory> catalogCategories)
     {
         Categories.Clear();
-        foreach (var category in _engine.Catalog.Categories)
+        foreach (var category in catalogCategories)
         {
             var viewModel = new CategoryViewModel(category);
             viewModel.SelectionChanged += OnCategorySelectionChanged;
             Categories.Add(viewModel);
         }
+    }
+
+    private static IReadOnlyList<CleanCategory> CreateCategoryShells()
+    {
+        var kinds = new[]
+        {
+            CleanCategoryKind.SystemTemp,
+            CleanCategoryKind.BrowserCache,
+            CleanCategoryKind.AppCache,
+            CleanCategoryKind.ErrorReports,
+            CleanCategoryKind.RecycleBin,
+        };
+        var categories = new List<CleanCategory>(kinds.Length);
+        foreach (var kind in kinds)
+        {
+            categories.Add(new CleanCategory(
+                kind,
+                Localization.Get($"Category_{kind}_Title"),
+                Localization.Get($"Category_{kind}_Desc"),
+                Localization.Get($"Category_{kind}_Note"),
+                Array.Empty<CleanTarget>(),
+                isRecycleBin: kind == CleanCategoryKind.RecycleBin));
+        }
+
+        return categories;
     }
 
     private void OnScanProgress(ScanProgress progress)
@@ -1574,8 +1659,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         }
 
         return local.Year == now.Year
-            ? string.Create(CultureInfo.InvariantCulture, $"{local.Month}月{local.Day}日 {local:HH:mm}")
-            : string.Create(CultureInfo.InvariantCulture, $"{local.Year}年{local.Month}月{local.Day}日");
+            ? $"{local.Month}月{local.Day}日 {local.ToString("HH:mm", CultureInfo.InvariantCulture)}"
+            : $"{local.Year}年{local.Month}月{local.Day}日";
     }
 
     private bool SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)

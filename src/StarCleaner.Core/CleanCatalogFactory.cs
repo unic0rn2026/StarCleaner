@@ -4,7 +4,7 @@ internal static class CleanCatalogFactory
 {
     public static CleanCatalog CreateDefault(CleanerEnvironment environment)
     {
-        ArgumentNullException.ThrowIfNull(environment);
+        Compat.ThrowIfNull(environment);
         var collector = new TargetCollector(environment);
 
         // 1. Temporary files -------------------------------------------------
@@ -114,6 +114,24 @@ internal static class CleanCatalogFactory
         }
 
         if (File.Exists(root))
+        {
+            throw new ArgumentException(Localization.Get("Error_SandboxUnsafe"), nameof(sandboxRoot));
+        }
+
+        try
+        {
+            if ((Directory.Exists(root) &&
+                 (File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) ||
+                SafeDirectoryWalker.HasReparsePointAncestor(root))
+            {
+                throw new ArgumentException(Localization.Get("Error_SandboxUnsafe"), nameof(sandboxRoot));
+            }
+        }
+        catch (ArgumentException)
+        {
+            throw;
+        }
+        catch
         {
             throw new ArgumentException(Localization.Get("Error_SandboxUnsafe"), nameof(sandboxRoot));
         }
@@ -507,20 +525,11 @@ internal static class CleanCatalogFactory
                 return false;
             }
 
-            var options = new EnumerationOptions
-            {
-                IgnoreInaccessible = true,
-                RecurseSubdirectories = true,
-                ReturnSpecialDirectories = false,
-                AttributesToSkip = FileAttributes.ReparsePoint,
-                MatchType = MatchType.Simple,
-            };
-
-            foreach (var file in new DirectoryInfo(directory).EnumerateFiles("*", options))
+            foreach (var path in Compat.EnumerateFilesRecursive(directory, "*"))
             {
                 try
                 {
-                    if (file.Length > 0)
+                    if (new FileInfo(path).Length > 0)
                     {
                         return true;
                     }
@@ -546,7 +555,7 @@ internal static class CleanCatalogFactory
     private static string GetPackageDisplayName(string packageFolderName)
     {
         var separator = packageFolderName.IndexOf('_');
-        var name = separator > 0 ? packageFolderName[..separator] : packageFolderName;
+        var name = separator > 0 ? packageFolderName.Substring(0, separator) : packageFolderName;
         return name.Trim();
     }
 

@@ -206,7 +206,7 @@ public sealed record CleanerEnvironment(
         }
         catch
         {
-            return PathNormalizer.Normalize(Path.IsPathFullyQualified(fallback) ? fallback : @"C:\Windows");
+            return PathNormalizer.Normalize(Compat.IsPathFullyQualified(fallback) ? fallback : @"C:\Windows");
         }
     }
 }
@@ -221,7 +221,7 @@ public static class PathNormalizer
         }
 
         var full = Path.GetFullPath(path);
-        return Path.TrimEndingDirectorySeparator(full);
+        return Compat.TrimEndingDirectorySeparator(full);
     }
 }
 
@@ -247,11 +247,11 @@ public static class ByteSizeFormatter
 
         if (unitIndex == 0)
         {
-            return string.Create(CultureInfo.InvariantCulture, $"{bytes:N0} B");
+            return bytes.ToString("N0", CultureInfo.InvariantCulture) + " B";
         }
 
         var format = value >= 100 ? "0" : value >= 10 ? "0.#" : "0.##";
-        return string.Create(CultureInfo.InvariantCulture, $"{value.ToString(format, CultureInfo.InvariantCulture)} {Units[unitIndex]}");
+        return value.ToString(format, CultureInfo.InvariantCulture) + " " + Units[unitIndex];
     }
 
     public static string FormatCount(long count) =>

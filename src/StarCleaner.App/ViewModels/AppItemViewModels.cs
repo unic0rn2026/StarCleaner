@@ -159,7 +159,7 @@ public sealed class AppTargetItemViewModel : INotifyPropertyChanged
             return displayPath;
         }
 
-        return "…\\" + string.Join("\\", parts[^4..]);
+        return "…\\" + string.Join("\\", parts.Skip(Math.Max(0, parts.Length - 4)));
     }
 
     private void RaiseAll()
@@ -483,11 +483,12 @@ public sealed class AppItemViewModel : INotifyPropertyChanged
             var index = friendly.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
             if (index >= 0 && friendly.Length - index + 1 <= maxLength + 12)
             {
-                return "…" + friendly[index..];
+                return "…" + friendly.Substring(index);
             }
         }
 
-        return "…" + friendly[^Math.Min(friendly.Length, maxLength - 1)..];
+        var start = Math.Max(0, friendly.Length - Math.Max(0, maxLength - 1));
+        return "…" + friendly.Substring(start);
     }
 
     public string DataDirectoryTooltip => _detection is null

@@ -66,7 +66,7 @@ public partial class App : Application
 
             var historyStore = new HistoryStore(Path.Combine(dataDirectory, "history.json"));
             var viewModel = new MainViewModel(catalogFactory, recycleBin, historyStore, settingsStore, appContext, isSandbox);
-            var window = new MainWindow(viewModel, options.OpenLeftovers);
+            var window = new MainWindow(viewModel, options.OpenLeftovers, options.OpenApps);
             MainWindow = window;
             window.Show();
         }

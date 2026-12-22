@@ -23,6 +23,7 @@ public partial class MainWindow : Window
 
     private readonly MainViewModel _viewModel;
     private readonly bool _openLeftoversOnLoad;
+    private readonly bool _openAppsOnLoad;
     private readonly DispatcherTimer _toastTimer;
     private HwndSource? _hwndSource;
     private bool _initialized;
@@ -37,10 +38,11 @@ public partial class MainWindow : Window
         AppsClean,
     }
 
-    public MainWindow(MainViewModel viewModel, bool openLeftovers = false)
+    public MainWindow(MainViewModel viewModel, bool openLeftovers = false, bool openApps = false)
     {
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
         _openLeftoversOnLoad = openLeftovers;
+        _openAppsOnLoad = openApps;
         InitializeComponent();
         DataContext = _viewModel;
         StorageSenseButton.Visibility = WindowsSupport.IsStorageSenseSupported
@@ -169,8 +171,12 @@ public partial class MainWindow : Window
             {
                 await _viewModel.Advanced.ScanAsync();
             }
+            else if (_openAppsOnLoad)
+            {
+                ShowTab(MainTab.Apps);
+            }
 
-            _ = _viewModel.Update.CheckForUpdatesAsync();
+            _ = CheckUpdatesFromUiAsync();
         }
         catch (Exception ex)
         {
@@ -286,7 +292,12 @@ public partial class MainWindow : Window
     {
         if (e.Key == Key.Escape)
         {
-            if (ResidualConfirmOverlay.Visibility == Visibility.Visible)
+            if (UpdateStatusOverlay.Visibility == Visibility.Visible)
+            {
+                UpdateStatusOverlay.Visibility = Visibility.Collapsed;
+                e.Handled = true;
+            }
+            else if (ResidualConfirmOverlay.Visibility == Visibility.Visible)
             {
                 ResidualConfirmOverlay.Visibility = Visibility.Collapsed;
                 e.Handled = true;
@@ -452,7 +463,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (ElevationService.TryRestartElevated(out var cancelled, out var error))
+        if (ElevationService.TryRestartElevated(out var cancelled, out var error, "--open-leftovers"))
         {
             Application.Current.Shutdown();
             return;
@@ -631,7 +642,6 @@ public partial class MainWindow : Window
         using var dialog = new System.Windows.Forms.FolderBrowserDialog
         {
             Description = app.ManualDataDialogDescription,
-            UseDescriptionForTitle = false,
             ShowNewFolderButton = false,
         };
         var initialFolder = ResolveInitialAppDataFolder(app);
@@ -728,9 +738,45 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool TryElevateForCleanup(bool apps)
+    {
+        if (ElevationService.IsElevated() || _viewModel.IsSandboxMode)
+        {
+            return false;
+        }
+
+        var message = Localization.Get(apps ? "ElevateAppsPrompt" : "ElevateSystemPrompt");
+        var answer = MessageBox.Show(
+            this,
+            message,
+            Localization.Get("ElevateCleanupTitle"),
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes)
+        {
+            return false;
+        }
+
+        if (ElevationService.TryRestartElevated(out var cancelled, out var error, apps ? "--open-apps" : null))
+        {
+            Application.Current.Shutdown();
+            return true;
+        }
+
+        ShowToast(cancelled
+            ? Localization.Get("ElevateRestartCancelled")
+            : Localization.Format("ElevateRestartFailed", error ?? string.Empty));
+        return true;
+    }
+
     private void Clean_Click(object sender, RoutedEventArgs e)
     {
         if (!_viewModel.CanClean || _viewModel.IsBusy)
+        {
+            return;
+        }
+
+        if (TryElevateForCleanup(false))
         {
             return;
         }
@@ -750,6 +796,11 @@ public partial class MainWindow : Window
     private void AppsClean_Click(object sender, RoutedEventArgs e)
     {
         if (!_viewModel.CanCleanApps || _viewModel.IsAppsBusy)
+        {
+            return;
+        }
+
+        if (TryElevateForCleanup(true))
         {
             return;
         }
@@ -846,13 +897,58 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void UpdateButton_Click(object sender, RoutedEventArgs e)
+    private async Task CheckUpdatesFromUiAsync()
     {
-        if (AnyOverlayVisible() || !_viewModel.Update.CanUpdate)
+        try
+        {
+            await _viewModel.Update.CheckForUpdatesAsync();
+        }
+        catch
+        {
+            // Startup update checks are best-effort and must stay silent.
+        }
+    }
+
+    private void UpdateStatus_Click(object sender, RoutedEventArgs e)
+    {
+        UpdateStatusOverlay.Visibility = UpdateStatusOverlay.Visibility == Visibility.Visible
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+    }
+
+    private void UpdateStatusOverlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (ReferenceEquals(e.OriginalSource, sender))
+        {
+            UpdateStatusOverlay.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private async void RecheckUpdates_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_viewModel.Update.CanRecheck)
         {
             return;
         }
 
+        try
+        {
+            await _viewModel.Update.CheckForUpdatesAsync(force: true);
+        }
+        catch
+        {
+            // Status is reflected in the popup.
+        }
+    }
+
+    private async void UpdateInstall_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_viewModel.Update.CanUpdate)
+        {
+            return;
+        }
+
+        UpdateStatusOverlay.Visibility = Visibility.Collapsed;
         try
         {
             var result = await _viewModel.Update.InstallLatestAsync();
@@ -1012,6 +1108,7 @@ public partial class MainWindow : Window
     }
 
     private bool AnyOverlayVisible() =>
+        UpdateStatusOverlay.Visibility == Visibility.Visible ||
         ConfirmOverlay.Visibility == Visibility.Visible ||
         ResidualConfirmOverlay.Visibility == Visibility.Visible ||
         ResultOverlay.Visibility == Visibility.Visible ||

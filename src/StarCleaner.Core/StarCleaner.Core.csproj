@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net7.0-windows</TargetFramework>
+    <TargetFramework>net462</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <LangVersion>11.0</LangVersion>
@@ -9,6 +9,14 @@
     <RootNamespace>StarCleaner.Core</RootNamespace>
     <Version>1.0.0</Version>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+      <NoWarn Condition="'$(TargetFramework)' == 'net462'">$(NoWarn);CS8600;CS8601;CS8602;CS8603;CS8604</NoWarn>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Net.Http" />
+    <Reference Include="Microsoft.CSharp" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="System.Text.Json" Version="7.0.0" />
+  </ItemGroup>
 
 </Project>

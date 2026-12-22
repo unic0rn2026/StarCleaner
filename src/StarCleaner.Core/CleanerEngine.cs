@@ -239,8 +239,8 @@ public sealed class CleanerEngine
         IReadOnlyDictionary<string, ScannedFileInfo>? expectedFiles = null,
         DateTime? scanTimeUtc = null)
     {
-        ArgumentNullException.ThrowIfNull(kinds);
-        var requested = kinds.Distinct().ToHashSet();
+        Compat.ThrowIfNull(kinds);
+        var requested = new HashSet<CleanCategoryKind>(kinds.Distinct());
         return Task.Run(
             () => CleanCore(requested, progress, expectedFileCounts, cancellationToken, expectedFiles, scanTimeUtc),
             cancellationToken);
@@ -487,7 +487,7 @@ public sealed class CleanerEngine
             progress?.Report(new CleanProgress(
                 kind,
                 message,
-                Math.Clamp(percent, 0, 100),
+                Compat.Clamp(percent, 0, 100),
                 freedBytes,
                 deletedFiles,
                 skippedFiles));
@@ -688,7 +688,8 @@ public sealed class CleanerEngine
                 }
 
                 var attributes = File.GetAttributes(directory);
-                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                if ((attributes & FileAttributes.ReparsePoint) != 0 ||
+                    SafeDirectoryWalker.HasReparsePointAncestor(directory))
                 {
                     continue;
                 }

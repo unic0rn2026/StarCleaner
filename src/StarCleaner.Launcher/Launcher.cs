@@ -10,9 +10,9 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("StarCleaner")]
 [assembly: AssemblyProduct("StarCleaner")]
-[assembly: AssemblyVersion("2.3.0.0")]
-[assembly: AssemblyFileVersion("2.3.0.0")]
-[assembly: AssemblyInformationalVersion("2.3.0")]
+[assembly: AssemblyVersion("2.4.6.0")]
+[assembly: AssemblyFileVersion("2.4.6.0")]
+[assembly: AssemblyInformationalVersion("2.4.6")]
 
 namespace StarCleaner.Launcher
 {
@@ -20,8 +20,9 @@ namespace StarCleaner.Launcher
     /// Single-file bootstrap for StarCleaner. The portable application payload
     /// is embedded as a zip resource and extracted once beside the executable
     /// (or LocalAppData as fallback) before starting the real StarCleaner.exe.
-    /// The launcher manifest requires administrator rights, and the extracted
-    /// application also requests elevation, so all operations run elevated.
+    /// Both the launcher and inner application use asInvoker by default so normal
+    /// startup is fast and needs no UAC; residual actions that need admin use the
+    /// application's explicit restart-as-administrator flow.
     /// </summary>
     internal static class Program
     {
@@ -56,14 +57,29 @@ namespace StarCleaner.Launcher
                 {
                     try
                     {
+                        if (HasReparsePointOnPath(runtimeRoot))
+                        {
+                            throw new IOException("Runtime directory must not use reparse points.");
+                        }
+
                         Directory.CreateDirectory(runtimeRoot);
+                        if (HasReparsePointOnPath(runtimeRoot))
+                        {
+                            throw new IOException("Runtime directory must not use reparse points.");
+                        }
+
                         HideDirectory(runtimeRoot);
                         var versionRoot = Path.Combine(runtimeRoot, versionName);
                         var appDirectory = Path.Combine(versionRoot, "StarCleaner");
                         var appPath = Path.Combine(appDirectory, "StarCleaner.exe");
                         var markerPath = Path.Combine(versionRoot, ".ready");
+                        if (HasReparsePointOnPath(versionRoot))
+                        {
+                            throw new IOException("Runtime version directory must not use reparse points.");
+                        }
 
-                        if (!File.Exists(appPath) || !File.Exists(markerPath))
+                        if (!File.Exists(appPath) || !File.Exists(markerPath) ||
+                            !RuntimeMatchesPayload(assembly, appDirectory))
                         {
                             ExtractPayload(assembly, runtimeRoot, versionRoot, appDirectory, appPath, markerPath);
                         }
@@ -74,8 +90,8 @@ namespace StarCleaner.Launcher
                             FileName = appPath,
                             WorkingDirectory = appDirectory,
                             // ProcessStartInfo.EnvironmentVariables requires UseShellExecute=false.
-                            // The launcher is already elevated via its manifest, so the child
-                            // inherits the elevation token.
+                            // Both launcher and child are asInvoker for fast normal startup;
+                            // residual disposal requests elevation explicitly when needed.
                             UseShellExecute = false,
                             WindowStyle = ProcessWindowStyle.Normal,
                             Arguments = BuildArguments(args),
@@ -121,9 +137,9 @@ namespace StarCleaner.Launcher
             try
             {
                 var targetPath = Path.GetFullPath(args[1]);
-                if (!File.Exists(targetPath))
+                if (HasReparsePointOnPath(targetPath))
                 {
-                    throw new FileNotFoundException("Target launcher was not found.", targetPath);
+                    throw new InvalidOperationException("Update target must be a local path without reparse points.");
                 }
 
                 if (!string.Equals(Path.GetFileName(targetPath), "StarCleaner.exe", StringComparison.OrdinalIgnoreCase))
@@ -131,9 +147,13 @@ namespace StarCleaner.Launcher
                     throw new InvalidOperationException("Update target must be StarCleaner.exe.");
                 }
 
+                if (!File.Exists(targetPath))
+                {
+                    throw new FileNotFoundException("Target launcher was not found.", targetPath);
+                }
+
                 var targetVersion = FileVersionInfo.GetVersionInfo(targetPath);
-                if (!string.IsNullOrWhiteSpace(targetVersion.ProductName) &&
-                    !string.Equals(targetVersion.ProductName, "StarCleaner", StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(targetVersion.ProductName, "StarCleaner", StringComparison.OrdinalIgnoreCase))
                 {
                     throw new InvalidOperationException("Update target is not a StarCleaner launcher.");
                 }
@@ -144,7 +164,10 @@ namespace StarCleaner.Launcher
                     try
                     {
                         var previous = Process.GetProcessById(previousProcessId);
-                        previous.WaitForExit(30000);
+                        if (string.Equals(previous.ProcessName, "StarCleaner", StringComparison.OrdinalIgnoreCase))
+                        {
+                            previous.WaitForExit(30000);
+                        }
                     }
                     catch
                     {
@@ -228,20 +251,28 @@ namespace StarCleaner.Launcher
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "StarCleaner",
                     "updates");
-                if (!Directory.Exists(directory))
+                if (HasReparsePointOnPath(directory) || !Directory.Exists(directory))
                 {
                     return;
                 }
 
-                foreach (var file in Directory.GetFiles(directory))
+                // Only remove files this updater creates; never wipe an arbitrary
+                // directory that was redirected here through a junction/symlink.
+                foreach (var pattern in new[] { "StarCleaner-*.exe", "StarCleaner-*.exe.download" })
                 {
-                    try
+                    foreach (var file in Directory.GetFiles(directory, pattern))
                     {
-                        File.Delete(file);
-                    }
-                    catch
-                    {
-                        // The downloaded updater may still be exiting.
+                        try
+                        {
+                            if (!HasReparsePointOnPath(file))
+                            {
+                                File.Delete(file);
+                            }
+                        }
+                        catch
+                        {
+                            // The downloaded updater may still be exiting.
+                        }
                     }
                 }
             }
@@ -274,6 +305,13 @@ namespace StarCleaner.Launcher
             string appPath,
             string markerPath)
         {
+            if (HasReparsePointOnPath(runtimeRoot) ||
+                HasReparsePointOnPath(versionRoot) ||
+                HasReparsePointOnPath(markerPath))
+            {
+                throw new IOException("Runtime directory must not use reparse points.");
+            }
+
             Directory.CreateDirectory(runtimeRoot);
             var tempId = Guid.NewGuid().ToString("N");
             var tempZip = Path.Combine(runtimeRoot, "payload-" + tempId + ".zip");
@@ -292,9 +330,10 @@ namespace StarCleaner.Launcher
                     input.CopyTo(output);
                 }
 
-                ZipFile.ExtractToDirectory(tempZip, tempDirectory);
-                var extractedApp = Path.Combine(tempDirectory, "StarCleaner", "StarCleaner.exe");
-                if (!File.Exists(extractedApp))
+                ExtractPayloadZip(tempZip, tempDirectory);
+                var extractedDirectory = Path.Combine(tempDirectory, "StarCleaner");
+                var extractedApp = Path.Combine(extractedDirectory, "StarCleaner.exe");
+                if (!File.Exists(extractedApp) || !RuntimeMatchesPayload(assembly, extractedDirectory))
                 {
                     throw new InvalidOperationException("Embedded application payload is incomplete.");
                 }
@@ -305,11 +344,16 @@ namespace StarCleaner.Launcher
                     {
                         if (Directory.Exists(versionRoot))
                         {
+                            if (HasReparsePointOnPath(versionRoot))
+                            {
+                                throw new IOException("Runtime version directory must not use reparse points.");
+                            }
+
                             Directory.Delete(versionRoot, true);
                         }
 
                         Directory.Move(tempDirectory, versionRoot);
-                        File.WriteAllText(markerPath, "ready");
+                        File.WriteAllText(markerPath, PayloadResourceName);
                         break;
                     }
                     catch (IOException)
@@ -381,7 +425,9 @@ namespace StarCleaner.Launcher
                 foreach (var directory in Directory.GetDirectories(runtimeRoot))
                 {
                     var name = Path.GetFileName(directory);
-                    if (string.Equals(name, currentVersion, StringComparison.OrdinalIgnoreCase))
+                    if (!IsPayloadVersionName(name) ||
+                        string.Equals(name, currentVersion, StringComparison.OrdinalIgnoreCase) ||
+                        HasReparsePointOnPath(directory))
                     {
                         continue;
                     }
@@ -399,6 +445,213 @@ namespace StarCleaner.Launcher
             catch
             {
             }
+        }
+
+        private static bool IsPayloadVersionName(string name)
+        {
+            if (name.Length != 16)
+            {
+                return false;
+            }
+
+            foreach (var character in name)
+            {
+                if (!Uri.IsHexDigit(character))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static void ExtractPayloadZip(string zipPath, string destinationDirectory)
+        {
+            var root = Path.GetFullPath(destinationDirectory);
+            var appDirectory = Path.Combine(root, "StarCleaner");
+            var appPrefix = Path.GetFullPath(appDirectory) + Path.DirectorySeparatorChar;
+            Directory.CreateDirectory(appDirectory);
+            using (var archive = ZipFile.OpenRead(zipPath))
+            {
+                foreach (var entry in archive.Entries)
+                {
+                    var name = entry.FullName.Replace('\\', '/');
+                    if (name.EndsWith("/", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (!name.StartsWith("StarCleaner/", StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException("Unexpected payload entry.");
+                    }
+
+                    var relative = name.Substring("StarCleaner/".Length);
+                    if (relative.Length == 0)
+                    {
+                        continue;
+                    }
+
+                    var target = Path.GetFullPath(Path.Combine(
+                        appDirectory,
+                        relative.Replace('/', Path.DirectorySeparatorChar)));
+                    if (!target.StartsWith(appPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new InvalidDataException("Payload entry escapes the runtime directory.");
+                    }
+
+                    var parent = Path.GetDirectoryName(target);
+                    if (!string.IsNullOrWhiteSpace(parent))
+                    {
+                        Directory.CreateDirectory(parent);
+                    }
+
+                    entry.ExtractToFile(target, overwrite: false);
+                }
+            }
+        }
+
+        private static bool RuntimeMatchesPayload(Assembly assembly, string appDirectory)
+        {
+            try
+            {
+                if (!Directory.Exists(appDirectory) || HasReparsePointOnPath(appDirectory))
+                {
+                    return false;
+                }
+
+                var appRoot = Path.GetFullPath(appDirectory);
+                var appPrefix = appRoot + Path.DirectorySeparatorChar;
+                using (var input = assembly.GetManifestResourceStream(PayloadResourceName))
+                {
+                    if (input == null)
+                    {
+                        return false;
+                    }
+
+                    using (var archive = new ZipArchive(input, ZipArchiveMode.Read))
+                    {
+                        var fileCount = 0;
+                        foreach (var entry in archive.Entries)
+                        {
+                            var name = entry.FullName.Replace('\\', '/');
+                            if (name.EndsWith("/", StringComparison.Ordinal))
+                            {
+                                continue;
+                            }
+
+                            if (!name.StartsWith("StarCleaner/", StringComparison.Ordinal))
+                            {
+                                return false;
+                            }
+
+                            var relative = name.Substring("StarCleaner/".Length);
+                            if (relative.Length == 0)
+                            {
+                                continue;
+                            }
+
+                            var target = Path.GetFullPath(Path.Combine(
+                                appRoot,
+                                relative.Replace('/', Path.DirectorySeparatorChar)));
+                            if (!target.StartsWith(appPrefix, StringComparison.OrdinalIgnoreCase) ||
+                                !File.Exists(target) ||
+                                HasReparsePointOnPath(target))
+                            {
+                                return false;
+                            }
+
+                            string expectedHash;
+                            using (var expectedStream = entry.Open())
+                            {
+                                expectedHash = ComputeStreamHash(expectedStream);
+                            }
+
+                            string actualHash;
+                            using (var actualStream = File.OpenRead(target))
+                            {
+                                actualHash = ComputeStreamHash(actualStream);
+                            }
+
+                            if (!expectedHash.Equals(actualHash, StringComparison.OrdinalIgnoreCase))
+                            {
+                                return false;
+                            }
+
+                            fileCount++;
+                        }
+
+                        return fileCount > 0;
+                    }
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static string ComputeStreamHash(Stream stream)
+        {
+            using (var sha = SHA256.Create())
+            {
+                return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", string.Empty);
+            }
+        }
+
+        private static bool HasReparsePointOnPath(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return true;
+            }
+
+            string current;
+            try
+            {
+                current = Path.GetFullPath(path);
+            }
+            catch
+            {
+                return true;
+            }
+
+            if (current.StartsWith(@"\\", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            while (!string.IsNullOrWhiteSpace(current))
+            {
+                try
+                {
+                    if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                    {
+                        return true;
+                    }
+                }
+                catch (FileNotFoundException)
+                {
+                }
+                catch (DirectoryNotFoundException)
+                {
+                }
+                catch
+                {
+                    return true;
+                }
+
+                var parent = Path.GetDirectoryName(current);
+                if (string.IsNullOrWhiteSpace(parent) ||
+                    string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
+                {
+                    break;
+                }
+
+                current = parent;
+            }
+
+            return false;
         }
 
         private static string BuildArguments(string[] args)

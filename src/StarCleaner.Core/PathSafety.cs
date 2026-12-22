@@ -19,7 +19,7 @@ public static class PathSafety
             return false;
         }
 
-        if (!Path.IsPathFullyQualified(candidate))
+        if (!Compat.IsPathFullyQualified(candidate) || !IsLocalDrivePath(candidate))
         {
             return false;
         }
@@ -61,6 +61,104 @@ public static class PathSafety
         return true;
     }
 
+    /// <summary>
+    /// Only local drive-letter paths are eligible for cleanup/scanning. UNC
+    /// shares and device paths are rejected so a malicious shortcut, startup
+    /// entry or install location cannot make the app contact a remote SMB host.
+    /// </summary>
+    public static bool IsLocalDrivePath(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        string normalized;
+        try
+        {
+            normalized = PathNormalizer.Normalize(path);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (normalized.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var root = Path.GetPathRoot(normalized);
+        return !string.IsNullOrWhiteSpace(root) &&
+               root.Length >= 2 &&
+               char.IsLetter(root[0]) &&
+               root[1] == ':';
+    }
+
+    /// <summary>
+    /// Returns true when <paramref name="path"/> itself or any existing parent
+    /// is a reparse point (junction/symlink). Callers that write or recursively
+    /// delete through a path use this to fail closed instead of following a
+    /// user-controlled redirect.
+    /// </summary>
+    public static bool IsReparsePointOrUnderReparsePoint(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return true;
+        }
+
+        string current;
+        try
+        {
+            current = Path.GetFullPath(path);
+        }
+        catch
+        {
+            return true;
+        }
+
+        if (current.StartsWith(@"\\", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        while (!string.IsNullOrWhiteSpace(current))
+        {
+            try
+            {
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                {
+                    return true;
+                }
+            }
+            catch (FileNotFoundException)
+            {
+                // Not created yet; inspect its parent next.
+            }
+            catch (DirectoryNotFoundException)
+            {
+                // Not created yet; inspect its parent next.
+            }
+            catch
+            {
+                // Fail closed when an existing component cannot be inspected.
+                return true;
+            }
+
+            var parent = Path.GetDirectoryName(current);
+            if (string.IsNullOrWhiteSpace(parent) ||
+                string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
+            {
+                break;
+            }
+
+            current = parent;
+        }
+
+        return false;
+    }
+
     public static bool PathsEqual(string? left, string? right)
     {
         if (left is null || right is null)
@@ -81,7 +179,7 @@ public static class PathSafety
             return false;
         }
 
-        var prefix = normalizedParent.EndsWith(Path.DirectorySeparatorChar)
+        var prefix = normalizedParent.EndsWith(Path.DirectorySeparatorChar.ToString())
             ? normalizedParent
             : normalizedParent + Path.DirectorySeparatorChar;
         return normalizedCandidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
@@ -116,7 +214,7 @@ public static class PathSafety
 
         if (!string.IsNullOrWhiteSpace(environment.SandboxRoot))
         {
-            replacements.Insert(0, (environment.SandboxRoot, "%SANDBOX%"));
+            replacements.Insert(0, (environment.SandboxRoot!, "%SANDBOX%"));
         }
 
         foreach (var (root, token) in replacements
@@ -131,7 +229,7 @@ public static class PathSafety
 
             if (IsSubPath(full, root))
             {
-                return token + full[root.Length..];
+                return token + full.Substring(root.Length);
             }
         }
 

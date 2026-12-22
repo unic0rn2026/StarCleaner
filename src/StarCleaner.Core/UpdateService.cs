@@ -18,7 +18,8 @@ public sealed record UpdateInfo(
 
 public sealed record UpdateCheckResult(
     UpdateInfo? Update,
-    IReadOnlyList<string> Errors)
+    IReadOnlyList<string> Errors,
+    bool CheckSucceeded = false)
 {
     public bool HasUpdate => Update is not null;
 }
@@ -43,7 +44,11 @@ public static class UpdateConfiguration
 public sealed class UpdateService : IDisposable
 {
     private const long MaximumUpdateBytes = 250L * 1024 * 1024;
-    private const long MinimumUpdateBytes = 1024L * 1024;
+    // The launcher is currently below 1 MB; keep a conservative lower bound
+    // while allowing the real single-file release to pass validation.
+    private const long MinimumUpdateBytes = 256L * 1024;
+    private const int MaximumReleaseMetadataBytes = 2 * 1024 * 1024;
+    private const int MaximumRedirects = 5;
     private static readonly Regex Sha256Pattern = new(
         @"SHA256\s*[:=]\s*([0-9a-fA-F]{64})",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -63,10 +68,15 @@ public sealed class UpdateService : IDisposable
     {
         if (httpClient is null)
         {
-            var handler = new SocketsHttpHandler
+#if NETFRAMEWORK
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+#endif
+            var handler = new HttpClientHandler
             {
-                AutomaticDecompression = DecompressionMethods.All,
-                AllowAutoRedirect = true,
+                AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
+                // Redirects are followed manually so every hop must stay on HTTPS
+                // and on an official update host.
+                AllowAutoRedirect = false,
             };
             _httpClient = new HttpClient(handler)
             {
@@ -91,11 +101,11 @@ public sealed class UpdateService : IDisposable
         Version currentVersion,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(currentVersion);
+        Compat.ThrowIfNull(currentVersion);
 
         var errors = new List<string>();
         var candidates = new List<UpdateInfo>();
-        var tasks = new List<Task>();
+        var tasks = new List<Task<bool>>();
 
         if (!string.IsNullOrWhiteSpace(_githubRepository))
         {
@@ -117,7 +127,8 @@ public sealed class UpdateService : IDisposable
                 cancellationToken));
         }
 
-        await Task.WhenAll(tasks).ConfigureAwait(false);
+        var fetchResults = await Task.WhenAll(tasks).ConfigureAwait(false);
+        var anySourceSucceeded = fetchResults.Any(succeeded => succeeded);
         var current = NormalizeVersion(currentVersion);
         var latest = candidates
             .Where(candidate => candidate is not null)
@@ -125,10 +136,10 @@ public sealed class UpdateService : IDisposable
             .FirstOrDefault();
         if (latest is not null && latest.Version > current)
         {
-            return new UpdateCheckResult(latest, errors);
+            return new UpdateCheckResult(latest, errors, anySourceSucceeded);
         }
 
-        return new UpdateCheckResult(null, errors);
+        return new UpdateCheckResult(null, errors, anySourceSucceeded);
     }
 
     public async Task<string> DownloadUpdateAsync(
@@ -137,30 +148,54 @@ public sealed class UpdateService : IDisposable
         IProgress<double>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(update);
+        Compat.ThrowIfNull(update);
         if (string.IsNullOrWhiteSpace(destinationDirectory))
         {
             throw new ArgumentException("Destination directory is required.", nameof(destinationDirectory));
         }
 
-        if (!Uri.TryCreate(update.DownloadUrl, UriKind.Absolute, out var uri) ||
-            !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        if (!IsSha256Hex(update.Sha256))
         {
-            throw new InvalidOperationException("Update download URL must use HTTPS.");
+            throw new InvalidDataException("Update package SHA-256 is required.");
         }
 
-        Directory.CreateDirectory(destinationDirectory);
+        if (!Uri.TryCreate(update.DownloadUrl, UriKind.Absolute, out var uri) ||
+            !IsAllowedUpdateUri(uri, update.Source))
+        {
+            throw new InvalidOperationException("Update download URL must use HTTPS on an official release host.");
+        }
+
+        var destination = Path.GetFullPath(destinationDirectory);
+        if (!PathSafety.IsLocalDrivePath(destination) ||
+            PathSafety.IsReparsePointOrUnderReparsePoint(destination))
+        {
+            throw new InvalidOperationException("Update destination must not use reparse points.");
+        }
+
+        Directory.CreateDirectory(destination);
+        if (PathSafety.IsReparsePointOrUnderReparsePoint(destination))
+        {
+            throw new InvalidOperationException("Update destination must not use reparse points.");
+        }
+
         var fileName = $"StarCleaner-{update.Version.ToString(3)}.exe";
-        var finalPath = Path.Combine(destinationDirectory, fileName);
+        var finalPath = Path.Combine(destination, fileName);
         var tempPath = finalPath + ".download";
+        if (PathSafety.IsReparsePointOrUnderReparsePoint(tempPath))
+        {
+            throw new InvalidOperationException("Update destination must not use reparse points.");
+        }
+
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromMinutes(5));
-            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-            request.Headers.UserAgent.ParseAdd("StarCleaner");
-            using var response = await _httpClient
-                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+            using var response = await SendWithSafeRedirectsAsync(
+                    HttpMethod.Get,
+                    uri,
+                    request => request.Headers.UserAgent.ParseAdd("StarCleaner"),
+                    candidate => IsAllowedUpdateUri(candidate, update.Source),
+                    timeout.Token)
                 .ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
 
@@ -171,7 +206,7 @@ public sealed class UpdateService : IDisposable
             }
 
             long received = 0;
-            using (var input = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false))
+            using (var input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
             using (var output = new FileStream(
                        tempPath,
                        FileMode.Create,
@@ -182,9 +217,9 @@ public sealed class UpdateService : IDisposable
             {
                 var buffer = new byte[81920];
                 int read;
-                while ((read = await input.ReadAsync(buffer.AsMemory(), timeout.Token).ConfigureAwait(false)) > 0)
+                while ((read = await input.ReadAsync(buffer, 0, buffer.Length, timeout.Token).ConfigureAwait(false)) > 0)
                 {
-                    await output.WriteAsync(buffer.AsMemory(0, read), timeout.Token).ConfigureAwait(false);
+                    await output.WriteAsync(buffer, 0, read, timeout.Token).ConfigureAwait(false);
                     received += read;
                     if (received > MaximumUpdateBytes)
                     {
@@ -193,7 +228,7 @@ public sealed class UpdateService : IDisposable
 
                     if (totalLength is > 0)
                     {
-                        progress?.Report(Math.Clamp((double)received / totalLength.Value, 0, 1));
+                        progress?.Report(Compat.Clamp((double)received / totalLength.Value, 0, 1));
                     }
                 }
             }
@@ -203,28 +238,30 @@ public sealed class UpdateService : IDisposable
                 throw new InvalidDataException("Update package is incomplete.");
             }
 
-            if (!string.IsNullOrWhiteSpace(update.Sha256))
+            string actual;
+            using (var stream = new FileStream(
+                       tempPath,
+                       FileMode.Open,
+                       FileAccess.Read,
+                       FileShare.Read,
+                       81920,
+                       useAsync: true))
             {
-                string actual;
-                await using (var stream = new FileStream(
-                                 tempPath,
-                                 FileMode.Open,
-                                 FileAccess.Read,
-                                 FileShare.Read,
-                                 81920,
-                                 useAsync: true))
-                {
-                    actual = Convert.ToHexString(await SHA256.HashDataAsync(stream, timeout.Token).ConfigureAwait(false));
-                }
+                actual = Compat.Sha256Hex(stream);
+            }
 
-                if (!actual.Equals(update.Sha256, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new InvalidDataException("Update package checksum mismatch.");
-                }
+            if (!actual.Equals(update.Sha256!.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException("Update package checksum mismatch.");
             }
 
             if (File.Exists(finalPath))
             {
+                if (PathSafety.IsReparsePointOrUnderReparsePoint(finalPath))
+                {
+                    throw new InvalidOperationException("Update destination must not use reparse points.");
+                }
+
                 File.Delete(finalPath);
             }
 
@@ -236,7 +273,7 @@ public sealed class UpdateService : IDisposable
         {
             try
             {
-                if (File.Exists(tempPath))
+                if (!PathSafety.IsReparsePointOrUnderReparsePoint(tempPath) && File.Exists(tempPath))
                 {
                     File.Delete(tempPath);
                 }
@@ -258,7 +295,7 @@ public sealed class UpdateService : IDisposable
         }
     }
 
-    private async Task FetchCandidateAsync(
+    private async Task<bool> FetchCandidateAsync(
         string apiUrl,
         string source,
         List<UpdateInfo> candidates,
@@ -269,33 +306,55 @@ public sealed class UpdateService : IDisposable
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(8));
-            using var request = new HttpRequestMessage(HttpMethod.Get, apiUrl);
-            request.Headers.UserAgent.ParseAdd("StarCleaner");
-            request.Headers.Accept.ParseAdd("application/json");
-            using var response = await _httpClient
-                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+            var apiUri = new Uri(apiUrl);
+            using var response = await SendWithSafeRedirectsAsync(
+                    HttpMethod.Get,
+                    apiUri,
+                    request =>
+                    {
+                        request.Headers.UserAgent.ParseAdd("StarCleaner");
+                        request.Headers.Accept.ParseAdd("application/json");
+                    },
+                    candidate => IsAllowedUpdateUri(candidate, source),
+                    timeout.Token)
                 .ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
                 errors.Add($"{source}: HTTP {(int)response.StatusCode}");
-                return;
+                return false;
             }
 
-            await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: timeout.Token).ConfigureAwait(false);
+            var metadata = await ReadBoundedBytesAsync(
+                    response.Content,
+                    MaximumReleaseMetadataBytes,
+                    timeout.Token)
+                .ConfigureAwait(false);
+            using var document = JsonDocument.Parse(metadata);
             var update = ParseRelease(document.RootElement, source);
             if (update is not null)
             {
+                if (!IsSha256Hex(update.Sha256))
+                {
+                    errors.Add($"{source}: release is missing SHA256 for StarCleaner.exe");
+                    return false;
+                }
+
                 candidates.Add(update);
+                return true;
             }
+
+            errors.Add($"{source}: release has no downloadable StarCleaner.exe");
+            return false;
         }
         catch (OperationCanceledException)
         {
             errors.Add($"{source}: timeout");
+            return false;
         }
         catch (Exception ex)
         {
             errors.Add($"{source}: {ex.Message}");
+            return false;
         }
     }
 
@@ -334,7 +393,7 @@ public sealed class UpdateService : IDisposable
             var url = GetString(asset, "browser_download_url") ?? GetString(asset, "download_url");
             if (string.IsNullOrWhiteSpace(url) ||
                 !Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
-                !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+                !IsAllowedUpdateUri(uri, source))
             {
                 continue;
             }
@@ -376,6 +435,149 @@ public sealed class UpdateService : IDisposable
             source,
             sha256,
             bestSize);
+    }
+
+    private async Task<HttpResponseMessage> SendWithSafeRedirectsAsync(
+        HttpMethod method,
+        Uri initialUri,
+        Action<HttpRequestMessage> configureRequest,
+        Func<Uri, bool> isAllowedUri,
+        CancellationToken cancellationToken)
+    {
+        if (!isAllowedUri(initialUri))
+        {
+            throw new InvalidOperationException("Update request URL is not allowed.");
+        }
+
+        var currentUri = initialUri;
+        for (var redirectCount = 0; ; redirectCount++)
+        {
+            var request = new HttpRequestMessage(method, currentUri);
+            configureRequest(request);
+            var response = await _httpClient
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+            var status = (int)response.StatusCode;
+            if (status != 301 && status != 302 && status != 303 && status != 307 && status != 308)
+            {
+                return response;
+            }
+
+            try
+            {
+                if (redirectCount >= MaximumRedirects)
+                {
+                    throw new HttpRequestException("Too many update redirects.");
+                }
+
+                var location = response.Headers.Location;
+                if (location is null)
+                {
+                    throw new HttpRequestException("Update redirect is missing a Location header.");
+                }
+
+                Uri? nextUri;
+                if (location.IsAbsoluteUri)
+                {
+                    nextUri = location;
+                }
+                else
+                {
+                    try
+                    {
+                        nextUri = new Uri(currentUri, location);
+                    }
+                    catch
+                    {
+                        nextUri = null;
+                    }
+                }
+
+                if (nextUri is null || !isAllowedUri(nextUri))
+                {
+                    throw new InvalidOperationException("Update redirect URL is not allowed.");
+                }
+
+                currentUri = nextUri;
+            }
+            finally
+            {
+                response.Dispose();
+            }
+        }
+    }
+
+    private static async Task<byte[]> ReadBoundedBytesAsync(
+        HttpContent content,
+        int maximumBytes,
+        CancellationToken cancellationToken)
+    {
+        if (content.Headers.ContentLength is long declaredLength && declaredLength > maximumBytes)
+        {
+            throw new InvalidDataException("Release metadata is too large.");
+        }
+
+        using var input = await content.ReadAsStreamAsync().ConfigureAwait(false);
+        using var output = new MemoryStream();
+        var buffer = new byte[81920];
+        int read;
+        while ((read = await input.ReadAsync(buffer, 0, buffer.Length, cancellationToken).ConfigureAwait(false)) > 0)
+        {
+            if (output.Length + read > maximumBytes)
+            {
+                throw new InvalidDataException("Release metadata is too large.");
+            }
+
+            output.Write(buffer, 0, read);
+        }
+
+        return output.ToArray();
+    }
+
+    private static bool IsAllowedUpdateUri(Uri? uri, string? source)
+    {
+        if (uri is null ||
+            !uri.IsAbsoluteUri ||
+            !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+            !uri.IsDefaultPort ||
+            !string.IsNullOrEmpty(uri.UserInfo) ||
+            string.IsNullOrWhiteSpace(uri.Host))
+        {
+            return false;
+        }
+
+        if (string.Equals(source, "GitHub", StringComparison.OrdinalIgnoreCase))
+        {
+            return uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase) ||
+                   uri.Host.Equals("api.github.com", StringComparison.OrdinalIgnoreCase) ||
+                   uri.Host.EndsWith(".githubusercontent.com", StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (string.Equals(source, "Gitee", StringComparison.OrdinalIgnoreCase))
+        {
+            return uri.Host.Equals("gitee.com", StringComparison.OrdinalIgnoreCase) ||
+                   uri.Host.EndsWith(".gitee.com", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return false;
+    }
+
+    internal static bool IsSha256Hex(string? value)
+    {
+        if (value is null || value.Length != 64)
+        {
+            return false;
+        }
+
+        foreach (var character in value)
+        {
+            if (!Uri.IsHexDigit(character))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static string? TryExtractSha256(string notes)
@@ -435,14 +637,20 @@ public static class UpdateInstaller
     public static string? ResolveLauncherPath()
     {
         var path = Environment.GetEnvironmentVariable(LauncherPathEnvironmentVariable);
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+        if (string.IsNullOrWhiteSpace(path))
         {
             return null;
         }
 
         try
         {
-            return Path.GetFullPath(path);
+            var fullPath = Path.GetFullPath(path);
+            if (!PathSafety.IsLocalDrivePath(fullPath) || !File.Exists(fullPath))
+            {
+                return null;
+            }
+
+            return fullPath;
         }
         catch
         {
@@ -450,10 +658,41 @@ public static class UpdateInstaller
         }
     }
 
-    public static bool StartUpdater(string downloadedLauncherPath, out string? error)
+    public static bool StartUpdater(string downloadedLauncherPath, string? expectedSha256, out string? error)
     {
         error = null;
-        if (string.IsNullOrWhiteSpace(downloadedLauncherPath) || !File.Exists(downloadedLauncherPath))
+        if (string.IsNullOrWhiteSpace(downloadedLauncherPath))
+        {
+            error = "downloaded launcher is missing";
+            return false;
+        }
+
+        if (!UpdateService.IsSha256Hex(expectedSha256))
+        {
+            error = "downloaded launcher checksum is missing";
+            return false;
+        }
+
+        string fullPath;
+        try
+        {
+            fullPath = Path.GetFullPath(downloadedLauncherPath);
+        }
+        catch
+        {
+            error = "downloaded launcher path is invalid";
+            return false;
+        }
+
+        if (!fullPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
+            !PathSafety.IsLocalDrivePath(fullPath) ||
+            PathSafety.IsReparsePointOrUnderReparsePoint(fullPath))
+        {
+            error = "downloaded file is not a safe launcher path";
+            return false;
+        }
+
+        if (!File.Exists(fullPath))
         {
             error = "downloaded launcher is missing";
             return false;
@@ -461,41 +700,50 @@ public static class UpdateInstaller
 
         try
         {
-            var versionInfo = System.Diagnostics.FileVersionInfo.GetVersionInfo(downloadedLauncherPath);
+            // Hold a read-only handle that denies writers/deleters while the
+            // checksum and version metadata are verified and the process starts.
+            using var guard = new FileStream(
+                fullPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                81920,
+                FileOptions.SequentialScan);
+            var actual = Compat.Sha256Hex(guard);
+            if (!actual.Equals(expectedSha256!.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                error = "downloaded launcher checksum mismatch";
+                return false;
+            }
+
+            var versionInfo = System.Diagnostics.FileVersionInfo.GetVersionInfo(fullPath);
             if (!string.Equals(versionInfo.ProductName, "StarCleaner", StringComparison.OrdinalIgnoreCase))
             {
                 error = "downloaded file is not a StarCleaner launcher";
                 return false;
             }
-        }
-        catch (Exception ex)
-        {
-            error = ex.Message;
-            return false;
-        }
 
-        var launcherPath = ResolveLauncherPath();
-        if (launcherPath is null)
-        {
-            error = Localization.Get("UpdateLauncherMissing");
-            return false;
-        }
+            var launcherPath = ResolveLauncherPath();
+            if (launcherPath is null)
+            {
+                error = Localization.Get("UpdateLauncherMissing");
+                return false;
+            }
 
-        try
-        {
             var startInfo = new System.Diagnostics.ProcessStartInfo
             {
-                FileName = Path.GetFullPath(downloadedLauncherPath),
+                FileName = fullPath,
                 UseShellExecute = false,
-                WorkingDirectory = Path.GetDirectoryName(downloadedLauncherPath) ?? string.Empty,
+                WorkingDirectory = Path.GetDirectoryName(fullPath) ?? string.Empty,
             };
-            startInfo.ArgumentList.Add("--apply-update");
-            startInfo.ArgumentList.Add(launcherPath);
-            startInfo.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            foreach (var argument in Environment.GetCommandLineArgs().Skip(1))
+            var arguments = new List<string>
             {
-                startInfo.ArgumentList.Add(argument);
-            }
+                "--apply-update",
+                launcherPath,
+                System.Diagnostics.Process.GetCurrentProcess().Id.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            };
+            arguments.AddRange(Environment.GetCommandLineArgs().Skip(1));
+            startInfo.Arguments = string.Join(" ", arguments.Select(QuoteArgument));
 
             var process = System.Diagnostics.Process.Start(startInfo);
             if (process is null)
@@ -511,5 +759,53 @@ public static class UpdateInstaller
             error = ex.Message;
             return false;
         }
+    }
+
+    private static string QuoteArgument(string argument)
+    {
+        if (string.IsNullOrEmpty(argument))
+        {
+            return "\"\"";
+        }
+
+        if (argument.IndexOfAny(new[] { ' ', '\t', '\n', '\v', '"' }) < 0)
+        {
+            return argument;
+        }
+
+        var builder = new System.Text.StringBuilder();
+        builder.Append('"');
+        var backslashes = 0;
+        foreach (var character in argument)
+        {
+            if (character == '\\')
+            {
+                backslashes++;
+            }
+            else if (character == '"')
+            {
+                builder.Append('\\', backslashes * 2 + 1);
+                builder.Append('"');
+                backslashes = 0;
+            }
+            else
+            {
+                if (backslashes > 0)
+                {
+                    builder.Append('\\', backslashes);
+                    backslashes = 0;
+                }
+
+                builder.Append(character);
+            }
+        }
+
+        if (backslashes > 0)
+        {
+            builder.Append('\\', backslashes * 2);
+        }
+
+        builder.Append('"');
+        return builder.ToString();
     }
 }

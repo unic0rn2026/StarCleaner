@@ -8,14 +8,45 @@ public static class WindowsSupport
 
     public const int Windows11FirstBuild = 22000;
 
-    public static bool SupportsStorageSense(int buildNumber) => buildNumber >= StorageSenseMinimumBuild;
+    public static bool SupportsStorageSense(int buildNumber) => SupportsStorageSense(buildNumber, false);
+
+    public static bool SupportsStorageSense(int buildNumber, bool isWindowsServer) =>
+        !isWindowsServer && buildNumber >= StorageSenseMinimumBuild;
 
     /// <summary>
-    /// Accurate on Windows 10/11 because the application manifest declares
-    /// Windows 10 compatibility. Used only to hide UI that does not exist on
-    /// older builds; all cleaning targets are existence-checked anyway.
+    /// Reads InstallationType from the current Windows installation. Windows
+    /// Server exposes disk cleanup but not the consumer Storage Sense settings.
     /// </summary>
-    public static bool IsStorageSenseSupported => SupportsStorageSense(Environment.OSVersion.Version.Build);
+    public static bool IsWindowsServer
+    {
+        get
+        {
+            try
+            {
+                using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                           @"SOFTWARE\Microsoft\Windows NT\CurrentVersion", false))
+                {
+                    var installationType = key?.GetValue("InstallationType") as string;
+                    return !string.IsNullOrWhiteSpace(installationType) &&
+                           installationType.IndexOf("Server", StringComparison.OrdinalIgnoreCase) >= 0;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
 
-    public static bool IsWindows11OrLater => Environment.OSVersion.Version.Build >= Windows11FirstBuild;
+    /// <summary>
+    /// Accurate on Windows 7/8/8.1/10/11 and Windows Server because the
+    /// application manifest declares every supportedOS GUID. Used only to hide
+    /// UI that does not exist on older builds; all cleaning targets are
+    /// existence-checked anyway.
+    /// </summary>
+    public static bool IsStorageSenseSupported =>
+        SupportsStorageSense(Environment.OSVersion.Version.Build, IsWindowsServer);
+
+    public static bool IsWindows11OrLater =>
+        !IsWindowsServer && Environment.OSVersion.Version.Build >= Windows11FirstBuild;
 }

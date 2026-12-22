@@ -162,30 +162,26 @@
                             HorizontalAlignment="Right"
                             VerticalAlignment="Center"
                             shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                    <Button x:Name="UpdateButton"
-                            Style="{StaticResource SecondaryButtonStyle}"
-                            Height="30"
-                            MinHeight="28"
-                            Padding="9,0"
-                            Margin="0,0,4,0"
-                            IsEnabled="{Binding Update.CanUpdate}"
-                            Visibility="{Binding Update.IsUpdateAvailable, Converter={StaticResource BoolToVis}}"
-                            ToolTip="{Binding Update.ButtonTooltip}"
-                            AutomationProperties.Name="{Binding Update.ButtonTooltip}"
-                            Click="UpdateButton_Click">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="&#xE896;"
+                    <Button x:Name="UpdateStatusButton"
+                            Style="{StaticResource WindowButtonStyle}"
+                            Click="UpdateStatus_Click"
+                            ToolTip="{Binding Update.Tooltip}"
+                            AutomationProperties.Name="{Binding Update.Tooltip}">
+                        <Border Width="23"
+                                Height="23"
+                                CornerRadius="11.5"
+                                BorderBrush="{Binding Update.IconBrush}"
+                                BorderThickness="1.8"
+                                Background="{Binding Update.IconBackground}"
+                                UseLayoutRounding="True"
+                                SnapsToDevicePixels="True">
+                            <TextBlock Text="{Binding Update.IconGlyph}"
                                        FontFamily="{StaticResource IconFont}"
                                        FontSize="11"
-                                       Foreground="#2357C9"
-                                       VerticalAlignment="Center"
-                                       Margin="0,0,5,0" />
-                            <TextBlock Text="{Binding Update.ButtonText}"
-                                       FontSize="11.5"
-                                       FontWeight="SemiBold"
-                                       Foreground="#2357C9"
+                                       Foreground="{Binding Update.IconBrush}"
+                                       HorizontalAlignment="Center"
                                        VerticalAlignment="Center" />
-                        </StackPanel>
+                        </Border>
                     </Button>
                     <Button x:Name="DonateButton"
                             Style="{StaticResource WindowButtonStyle}"
@@ -2493,6 +2489,112 @@
                                 Margin="5,0,0,0"
                                 Click="ResidualConfirmDispose_Click" />
                     </Grid>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- Update status popup (anchored at top-right, transparent backdrop closes it) -->
+        <Grid x:Name="UpdateStatusOverlay"
+              Grid.RowSpan="2"
+              Background="Transparent"
+              Visibility="Collapsed"
+              Panel.ZIndex="32"
+              MouseLeftButtonDown="UpdateStatusOverlay_MouseLeftButtonDown">
+            <Border Width="330"
+                    Background="#FFFFFF"
+                    CornerRadius="16"
+                    Padding="18,15,18,16"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Margin="0,58,18,0"
+                    MouseLeftButtonDown="ModalCard_MouseLeftButtonDown">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="24" ShadowDepth="6" Direction="270" Opacity="0.2" Color="#0B1730" />
+                </Border.Effect>
+                <StackPanel>
+                    <TextBlock Text="{loc:Loc UpdatePopupTitle}"
+                               FontFamily="{StaticResource DisplayFont}"
+                               FontSize="15"
+                               FontWeight="SemiBold"
+                               Foreground="#14264A" />
+                    <TextBlock Text="{Binding Update.CurrentVersionLabel}"
+                               FontSize="11.5"
+                               Foreground="#7A8DA9"
+                               Margin="0,4,0,0" />
+                    <Border Background="#F5F8FF" CornerRadius="10" Padding="10,8" Margin="0,10,0,0">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Width="25"
+                                    Height="25"
+                                    CornerRadius="12.5"
+                                    BorderBrush="{Binding Update.IconBrush}"
+                                    BorderThickness="1.8"
+                                    Background="{Binding Update.IconBackground}"
+                                    UseLayoutRounding="True"
+                                    SnapsToDevicePixels="True"
+                                    VerticalAlignment="Center"
+                                    Margin="0,0,9,0">
+                                <TextBlock Text="{Binding Update.IconGlyph}"
+                                           FontFamily="{StaticResource IconFont}"
+                                           FontSize="11.5"
+                                           Foreground="{Binding Update.IconBrush}"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock Text="{Binding Update.StatusTitle}"
+                                       FontSize="12.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="#223A61"
+                                       TextWrapping="Wrap"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Text="{Binding Update.StatusDetail}"
+                               Visibility="{Binding Update.HasStatusDetail, Converter={StaticResource BoolToVis}}"
+                               FontSize="11"
+                               Foreground="#7A8DA9"
+                               TextWrapping="Wrap"
+                               Margin="0,8,0,0" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                        <Button Style="{StaticResource GhostButtonStyle}"
+                                Content="{Binding Update.RecheckButtonText}"
+                                FontSize="11.5"
+                                Padding="8,5"
+                                Visibility="{Binding Update.CanRecheck, Converter={StaticResource BoolToVis}}"
+                                Click="RecheckUpdates_Click"
+                                AutomationProperties.Name="{Binding Update.RecheckButtonText}" />
+                        <Button Style="{StaticResource PrimaryButtonStyle}"
+                                FontSize="11.5"
+                                Height="34"
+                                MinHeight="32"
+                                Padding="11,0"
+                                Margin="6,0,0,0"
+                                Visibility="{Binding Update.IsUpdateAvailable, Converter={StaticResource BoolToVis}}"
+                                IsEnabled="{Binding Update.CanUpdate}"
+                                Click="UpdateInstall_Click"
+                                AutomationProperties.Name="{Binding Update.InstallButtonText}">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Border Width="16"
+                                        Height="16"
+                                        CornerRadius="8"
+                                        BorderBrush="#FFFFFF"
+                                        BorderThickness="1.5"
+                                        Background="Transparent"
+                                        UseLayoutRounding="True"
+                                        SnapsToDevicePixels="True"
+                                        VerticalAlignment="Center"
+                                        Margin="0,0,6,0">
+                                    <TextBlock Text="&#xE896;"
+                                               FontFamily="{StaticResource IconFont}"
+                                               FontSize="8"
+                                               Foreground="#FFFFFF"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center" />
+                                </Border>
+                                <TextBlock Text="{Binding Update.InstallButtonText}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
                 </StackPanel>
             </Border>
         </Grid>

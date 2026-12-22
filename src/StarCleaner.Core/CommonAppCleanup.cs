@@ -263,9 +263,9 @@ internal static class RegistryValueReader
             return null;
         }
 
-        var keyPath = path[..separator];
-        var valueName = path[(separator + 1)..];
-        var parts = keyPath.Split('\\', 2);
+        var keyPath = path.Substring(0, separator);
+        var valueName = path.Substring(separator + 1);
+        var parts = keyPath.Split(new[] { '\\' }, 2);
         if (parts.Length != 2)
         {
             return null;

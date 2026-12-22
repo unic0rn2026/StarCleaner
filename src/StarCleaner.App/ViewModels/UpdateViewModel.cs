@@ -2,22 +2,51 @@ using System.ComponentModel;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Windows.Media;
 using StarCleaner.Core;
 
 namespace StarCleaner.App.ViewModels;
 
 public sealed record UpdateInstallResult(bool Started, string? Error);
 
+public enum UpdateCheckOutcome
+{
+    Skipped,
+    UpdateAvailable,
+    UpToDate,
+    Failed,
+}
+
+public enum UpdateCheckState
+{
+    Idle,
+    Checking,
+    UpdateAvailable,
+    UpToDate,
+    Failed,
+    Skipped,
+}
+
 /// <summary>
 /// Startup update check and one-click updater for the single-file launcher.
-/// Network failures never interrupt startup and simply leave the update button
-/// hidden when no newer release can be determined.
+/// The title bar shows a small status icon; clicking it opens the version popup
+/// with the current state and an optional upgrade button.
 /// </summary>
 public sealed class UpdateViewModel : INotifyPropertyChanged
 {
+    private static readonly Brush UpToDateBrush = CreateBrush(0x2E, 0x9B, 0x63);
+    private static readonly Brush UpdateBrush = CreateBrush(0x2E, 0x6B, 0xFF);
+    private static readonly Brush NeutralBrush = CreateBrush(0x4D, 0x63, 0x84);
+    private static readonly Brush FailedBrush = CreateBrush(0xD9, 0x53, 0x4F);
+    private static readonly Brush UpToDateBackgroundBrush = CreateBrush(0xE8, 0xF6, 0xEE);
+    private static readonly Brush UpdateBackgroundBrush = CreateBrush(0xEA, 0xF1, 0xFF);
+    private static readonly Brush NeutralBackgroundBrush = CreateBrush(0xF0, 0xF4, 0xFA);
+    private static readonly Brush FailedBackgroundBrush = CreateBrush(0xFD, 0xEC, 0xEF);
+
     private readonly bool _isSandbox;
     private readonly UpdateService _service;
     private UpdateInfo? _availableUpdate;
+    private UpdateCheckState _state = UpdateCheckState.Idle;
     private bool _isInstalling;
     private bool _checked;
 
@@ -25,9 +54,22 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
     {
         _isSandbox = isSandbox;
         _service = service ?? new UpdateService();
+        CurrentVersion = NormalizeVersion(Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(2, 4, 3, 0));
+        if (_isSandbox)
+        {
+            _state = UpdateCheckState.Skipped;
+        }
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
+
+    public Version CurrentVersion { get; }
+
+    public string CurrentVersionText => "v" + CurrentVersion.ToString(3);
+
+    public string CurrentVersionLabel => Localization.Format("UpdateCurrentVersion", CurrentVersionText);
+
+    public UpdateCheckState State => _state;
 
     public bool IsUpdateAvailable => _availableUpdate is not null;
 
@@ -35,37 +77,107 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
 
     public bool IsInstalling => _isInstalling;
 
-    public string ButtonText => _isInstalling
-        ? Localization.Get("UpdateButtonInstalling")
-        : Localization.Get("UpdateButton");
+    public bool CanRecheck => !_isSandbox && !_isInstalling && _state != UpdateCheckState.Checking;
 
-    public string ButtonTooltip => _availableUpdate is null
-        ? string.Empty
-        : Localization.Format("UpdateAvailableTooltip", _availableUpdate.Version.ToString(3));
-
-    public string? AvailableVersion => _availableUpdate?.Version.ToString(3);
-
-    public async Task CheckForUpdatesAsync()
+    public string StatusTitle => _state switch
     {
-        if (_isSandbox || _checked)
+        UpdateCheckState.Checking => Localization.Get("UpdateStatusChecking"),
+        UpdateCheckState.UpdateAvailable => Localization.Format(
+            "UpdateStatusAvailable",
+            _availableUpdate?.Version.ToString(3) ?? string.Empty),
+        UpdateCheckState.UpToDate => Localization.Get("UpdateStatusUpToDate"),
+        UpdateCheckState.Failed => Localization.Get("UpdateStatusFailed"),
+        UpdateCheckState.Skipped => Localization.Get("UpdateStatusSandbox"),
+        _ => Localization.Get("UpdateStatusIdle"),
+    };
+
+    public string StatusDetail => _state switch
+    {
+        UpdateCheckState.UpdateAvailable => _availableUpdate?.ReleaseName ?? string.Empty,
+        UpdateCheckState.Failed => Localization.Get("UpdateFailedHint"),
+        UpdateCheckState.Skipped => Localization.Get("UpdateSandboxDisabled"),
+        _ => string.Empty,
+    };
+
+    public bool HasStatusDetail => !string.IsNullOrWhiteSpace(StatusDetail);
+
+    public string Tooltip => Localization.Format("UpdateTooltip", StatusTitle, CurrentVersionText);
+
+    public string IconGlyph => _state switch
+    {
+        UpdateCheckState.Checking => "\uE895",
+        UpdateCheckState.UpdateAvailable => "\uE896",
+        UpdateCheckState.UpToDate => "\uE73E",
+        UpdateCheckState.Failed => "\uE711",
+        _ => "\uE896",
+    };
+
+    public Brush IconBrush => _state switch
+    {
+        UpdateCheckState.UpToDate => UpToDateBrush,
+        UpdateCheckState.UpdateAvailable => UpdateBrush,
+        UpdateCheckState.Failed => FailedBrush,
+        _ => NeutralBrush,
+    };
+
+    public Brush IconBackground => _state switch
+    {
+        UpdateCheckState.UpToDate => UpToDateBackgroundBrush,
+        UpdateCheckState.UpdateAvailable => UpdateBackgroundBrush,
+        UpdateCheckState.Failed => FailedBackgroundBrush,
+        _ => NeutralBackgroundBrush,
+    };
+
+    public string InstallButtonText => _isInstalling
+        ? Localization.Get("UpdateButtonInstalling")
+        : Localization.Format("UpdateUpgradeTo", _availableUpdate?.Version.ToString(3) ?? string.Empty);
+
+    public string RecheckButtonText => Localization.Get("UpdateCheckAgain");
+
+    public async Task<UpdateCheckOutcome> CheckForUpdatesAsync(bool force = false)
+    {
+        if (_isSandbox)
         {
-            return;
+            SetState(UpdateCheckState.Skipped);
+            return UpdateCheckOutcome.Skipped;
+        }
+
+        if (_checked && !force)
+        {
+            return _state == UpdateCheckState.UpdateAvailable
+                ? UpdateCheckOutcome.UpdateAvailable
+                : _state == UpdateCheckState.UpToDate
+                    ? UpdateCheckOutcome.UpToDate
+                    : UpdateCheckOutcome.Failed;
         }
 
         _checked = true;
+        SetState(UpdateCheckState.Checking);
         try
         {
-            var currentVersion = Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(2, 3, 0, 0);
-            var result = await _service.CheckForUpdatesAsync(currentVersion).ConfigureAwait(true);
+            var result = await _service.CheckForUpdatesAsync(CurrentVersion).ConfigureAwait(true);
             if (result.Update is not null)
             {
                 _availableUpdate = result.Update;
-                NotifyUpdateProperties();
+                SetState(UpdateCheckState.UpdateAvailable);
+                return UpdateCheckOutcome.UpdateAvailable;
             }
+
+            _availableUpdate = null;
+            if (result.CheckSucceeded)
+            {
+                SetState(UpdateCheckState.UpToDate);
+                return UpdateCheckOutcome.UpToDate;
+            }
+
+            SetState(UpdateCheckState.Failed);
+            return UpdateCheckOutcome.Failed;
         }
         catch
         {
-            // Startup update checks are best-effort and must stay silent.
+            _availableUpdate = null;
+            SetState(UpdateCheckState.Failed);
+            return UpdateCheckOutcome.Failed;
         }
     }
 
@@ -97,7 +209,7 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
                 "StarCleaner",
                 "updates");
             var downloadedPath = await _service.DownloadUpdateAsync(update, updatesDirectory).ConfigureAwait(true);
-            if (!UpdateInstaller.StartUpdater(downloadedPath, out var error))
+            if (!UpdateInstaller.StartUpdater(downloadedPath, update.Sha256, out var error))
             {
                 return new UpdateInstallResult(false, error ?? Localization.Get("UpdateLauncherMissing"));
             }
@@ -120,14 +232,43 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
         NotifyUpdateProperties();
     }
 
+    private void SetState(UpdateCheckState state)
+    {
+        _state = state;
+        NotifyUpdateProperties();
+    }
+
+    private static Version NormalizeVersion(Version version) =>
+        new(
+            Math.Max(version.Major, 0),
+            Math.Max(version.Minor, 0),
+            Math.Max(version.Build, 0));
+
+    private static Brush CreateBrush(byte red, byte green, byte blue)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(red, green, blue));
+        brush.Freeze();
+        return brush;
+    }
+
     private void NotifyUpdateProperties()
     {
+        OnPropertyChanged(nameof(CurrentVersionText));
+        OnPropertyChanged(nameof(CurrentVersionLabel));
+        OnPropertyChanged(nameof(State));
         OnPropertyChanged(nameof(IsUpdateAvailable));
         OnPropertyChanged(nameof(CanUpdate));
         OnPropertyChanged(nameof(IsInstalling));
-        OnPropertyChanged(nameof(ButtonText));
-        OnPropertyChanged(nameof(ButtonTooltip));
-        OnPropertyChanged(nameof(AvailableVersion));
+        OnPropertyChanged(nameof(CanRecheck));
+        OnPropertyChanged(nameof(StatusTitle));
+        OnPropertyChanged(nameof(StatusDetail));
+        OnPropertyChanged(nameof(HasStatusDetail));
+        OnPropertyChanged(nameof(Tooltip));
+        OnPropertyChanged(nameof(IconGlyph));
+        OnPropertyChanged(nameof(IconBrush));
+        OnPropertyChanged(nameof(IconBackground));
+        OnPropertyChanged(nameof(InstallButtonText));
+        OnPropertyChanged(nameof(RecheckButtonText));
     }
 
     private void OnPropertyChanged([CallerMemberName] string? propertyName = null) =>

@@ -88,7 +88,7 @@ public static class AppCleanupRules
 
     public static AppProfileDetection Detect(CommonAppKind kind, AppCleanupContext context, string? customDataRoot = null)
     {
-        ArgumentNullException.ThrowIfNull(context);
+        Compat.ThrowIfNull(context);
         var environment = CleanerEnvironment.FromMachine();
         var normalizedCustom = NormalizeExistingDirectory(context, customDataRoot);
         var builder = new TargetBuilder(kind, context, environment, normalizedCustom);
@@ -447,7 +447,7 @@ public static class AppCleanupRules
             }
 
             var name = Path.GetFileName(child);
-            if (name.StartsWith('.') || IgnoredContainerNames.Contains(name))
+            if (name.StartsWith(".") || IgnoredContainerNames.Contains(name))
             {
                 continue;
             }
@@ -731,7 +731,7 @@ public static class AppCleanupRules
             }
 
             var name = Path.GetFileName(child);
-            if (name.StartsWith('.') || IgnoredContainerNames.Contains(name))
+            if (name.StartsWith(".") || IgnoredContainerNames.Contains(name))
             {
                 continue;
             }
@@ -1464,7 +1464,7 @@ public static class AppCleanupEngineFactory
 {
     public static CleanerEngine CreateEngine(IReadOnlyList<AppCleanupTarget> targets)
     {
-        ArgumentNullException.ThrowIfNull(targets);
+        Compat.ThrowIfNull(targets);
         var environment = CleanerEnvironment.FromMachine();
         foreach (var target in targets)
         {

@@ -1,5 +1,3 @@
-using System.IO.Enumeration;
-
 namespace StarCleaner.Core;
 
 internal sealed class WalkStats
@@ -129,19 +127,6 @@ internal static class SafeDirectoryWalker
         var pendingDirectories = new Stack<string>();
         pendingDirectories.Push(root);
 
-        // Directory enumeration already carries attributes, timestamps and file
-        // sizes from the OS find data. Using those cached values avoids two extra
-        // metadata calls per entry, which matters for browser caches with tens of
-        // thousands of tiny files (and for real-time antivirus filters).
-        var enumerationOptions = new EnumerationOptions
-        {
-            IgnoreInaccessible = true,
-            RecurseSubdirectories = false,
-            ReturnSpecialDirectories = false,
-            AttributesToSkip = 0,
-            MatchType = MatchType.Simple,
-        };
-
         while (pendingDirectories.Count > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -168,7 +153,7 @@ internal static class SafeDirectoryWalker
             FileSystemInfo[] entries;
             try
             {
-                entries = new DirectoryInfo(directory).GetFileSystemInfos("*", enumerationOptions);
+                entries = new DirectoryInfo(directory).GetFileSystemInfos();
             }
             catch (Exception ex) when (IsRecoverableFileSystemException(ex))
             {
@@ -262,7 +247,7 @@ internal static class SafeDirectoryWalker
     {
         for (var index = 0; index < patterns.Count; index++)
         {
-            if (FileSystemName.MatchesSimpleExpression(patterns[index], fileName, ignoreCase: true))
+                if (Compat.MatchesWildcard(patterns[index], fileName))
             {
                 return true;
             }

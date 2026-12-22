@@ -210,7 +210,8 @@ public sealed class FolderRecycleBinService : IRecycleBinService
                 try
                 {
                     var attributes = File.GetAttributes(directories[index]);
-                    if ((attributes & FileAttributes.ReparsePoint) == 0)
+                    if ((attributes & FileAttributes.ReparsePoint) == 0 &&
+                        !SafeDirectoryWalker.HasReparsePointAncestor(directories[index]))
                     {
                         Directory.Delete(directories[index], recursive: false);
                     }

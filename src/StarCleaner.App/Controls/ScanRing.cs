@@ -34,7 +34,7 @@ public sealed class ScanRing : FrameworkElement
         }
 
         var center = new Point(width / 2.0, height / 2.0);
-        var thickness = Math.Clamp(size * 0.072, 9.0, 14.0);
+        var thickness = Math.Min(14.0, Math.Max(9.0, size * 0.072));
         var radius = (size - thickness) / 2.0 - 1.0;
         if (radius <= 0)
         {
@@ -48,7 +48,7 @@ public sealed class ScanRing : FrameworkElement
         };
         drawingContext.DrawEllipse(null, trackPen, center, radius, radius);
 
-        var progress = Math.Clamp(Progress, 0.0, 100.0) / 100.0;
+        var progress = Math.Min(100.0, Math.Max(0.0, Progress)) / 100.0;
         if (progress <= 0.002)
         {
             return;

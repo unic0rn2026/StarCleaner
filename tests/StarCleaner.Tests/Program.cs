@@ -110,6 +110,9 @@ internal static class Program
         AssertTrue(!PathSafety.IsSafeCleanupRoot(Path.Combine(env.SystemRoot, "System32", "StarCleanerSandbox"), env, allowInsideUserFolders: true), "System32 must stay blocked even when app data roots are allowed.");
         AssertTrue(!PathSafety.IsSafeCleanupRoot(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "StarCleanerSandbox"), env, allowInsideUserFolders: true), "Program Files must stay blocked even when app data roots are allowed.");
         AssertTrue(PathSafety.IsSafeCleanupRoot(Path.Combine(env.UserProfile, "Documents", "WeChatData"), env, allowInsideUserFolders: true), "Explicit app data roots inside user folders should be allowed.");
+        AssertTrue(!PathSafety.IsSafeCleanupRoot(@"\\server\share\folder", env, allowInsideUserFolders: true), "UNC paths must be rejected.");
+        AssertTrue(!PathSafety.IsLocalDrivePath(@"\\server\share\file.exe"), "UNC paths must not be treated as local paths.");
+        AssertTrue(PathSafety.IsLocalDrivePath(Path.Combine(env.LocalAppData, "Temp")), "Local drive paths should be accepted.");
     }
 
     private static void CatalogTests()
@@ -172,6 +175,12 @@ internal static class Program
         Directory.CreateDirectory(unrelated);
         File.WriteAllText(Path.Combine(unrelated, "keep.txt"), "not a sandbox");
         AssertThrows<ArgumentException>(() => CleanCatalog.CreateSandbox(unrelated));
+
+        var junctionRoot = Path.Combine(root, "sandbox-junction");
+        var junctionTarget = Path.Combine(root, "sandbox-junction-target");
+        Directory.CreateDirectory(junctionTarget);
+        CreateJunction(junctionRoot, junctionTarget);
+        AssertThrows<ArgumentException>(() => CleanCatalog.CreateSandbox(junctionRoot));
 
         var emptyExisting = Path.Combine(root, "empty-existing-folder");
         Directory.CreateDirectory(emptyExisting);
@@ -242,7 +251,7 @@ internal static class Program
         AssertTrue(tempLocations.Single(location => location.Id == "sandbox-temp").Exists, "Sandbox temp should exist.");
         AssertTrue(!tempLocations.Single(location => location.Id == "sandbox-temp").DisplayPath.Contains("junction", StringComparison.OrdinalIgnoreCase), "Unexpected location name.");
         AssertTrue(scanProgress.Count > 5, "Scan should report progress.");
-        AssertEqual(100.0, scanProgress[^1].Percent, 0.001);
+        AssertEqual(100.0, scanProgress[scanProgress.Count - 1].Percent, 0.001);
 
         var expectedCounts = report.Categories.ToDictionary(category => category.Kind, category => category.FileCount);
         CleanResult result;
@@ -255,7 +264,7 @@ internal static class Program
                 expectedCounts);
 
             AssertTrue(cleanProgress.Count > 0, "Clean should report progress.");
-            AssertEqual(100.0, cleanProgress[^1].Percent, 0.001);
+            AssertEqual(100.0, cleanProgress[cleanProgress.Count - 1].Percent, 0.001);
             AssertTrue(result.Duration >= TimeSpan.Zero, "Duration must be non-negative.");
         }
 
@@ -408,7 +417,7 @@ internal static class Program
         var loaded = store.Load();
         AssertEqual(HistoryStore.MaxEntries, loaded.Count);
         AssertEqual(baseTime.AddMinutes(31), loaded[0].Timestamp);
-        AssertEqual(baseTime.AddMinutes(2), loaded[^1].Timestamp);
+        AssertEqual(baseTime.AddMinutes(2), loaded[loaded.Count - 1].Timestamp);
         AssertEqual(2, loaded[0].Categories.Count);
         AssertTrue(File.Exists(path), "History file should be written.");
 
@@ -591,7 +600,7 @@ internal static class Program
             // Check only the part below Documents so the test runner's own %TEMP%
             // folder does not look like a "temp" data directory.
             var pathToCheck = target.Target.Path.StartsWith(documentsPrefix, StringComparison.OrdinalIgnoreCase)
-                ? target.Target.Path[documentsPrefix.Length..]
+                ? target.Target.Path.Substring(documentsPrefix.Length)
                 : target.Target.Path;
             AssertTrue(!forbidden.Any(segment => pathToCheck.Contains(segment, StringComparison.OrdinalIgnoreCase)), $"WeChat user data must never be a target: {target.Target.Path}");
         }
@@ -1313,6 +1322,15 @@ internal static class Program
 
             var same = await service.CheckForUpdatesAsync(new Version(2, 4, 0, 0));
             AssertTrue(!same.HasUpdate, "Equal versions must not report an update.");
+            AssertTrue(same.CheckSucceeded, "Successful release check with equal version should report up-to-date state.");
+        }
+
+        using (var client = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable))))
+        using (var service = new UpdateService(client, "example/StarCleaner", "example/StarCleaner"))
+        {
+            var failed = await service.CheckForUpdatesAsync(new Version(2, 4, 1, 0));
+            AssertTrue(!failed.HasUpdate, "Failed checks must not report an update.");
+            AssertTrue(!failed.CheckSucceeded, "Failed checks must not report up-to-date.");
         }
 
         using (var client = new HttpClient(new StubHttpMessageHandler(request =>
@@ -1322,7 +1340,7 @@ internal static class Program
                        return new HttpResponseMessage(HttpStatusCode.NotFound);
                    }
 
-                   var giteeJson = "{\"tag_name\":\"v2.5.0\",\"name\":\"2.5.0\",\"body\":\"release notes\",\"assets\":[{\"name\":\"StarCleaner.exe\",\"browser_download_url\":\"https://gitee.com/example/StarCleaner/releases/download/v2.5.0/StarCleaner.exe\",\"size\":123}]}";
+                   var giteeJson = "{\"tag_name\":\"v2.5.0\",\"name\":\"2.5.0\",\"body\":\"SHA256: " + sha + "\",\"assets\":[{\"name\":\"StarCleaner.exe\",\"browser_download_url\":\"https://gitee.com/example/StarCleaner/releases/download/v2.5.0/StarCleaner.exe\",\"size\":123}]}";
                    return new HttpResponseMessage(HttpStatusCode.OK)
                    {
                        Content = new StringContent(giteeJson, Encoding.UTF8, "application/json"),
@@ -1342,18 +1360,18 @@ internal static class Program
             payload[i] = (byte)(i % 251);
         }
 
-        var payloadHash = Convert.ToHexString(SHA256.HashData(payload));
+        var payloadHash = Compat.Sha256Hex(payload);
         using (var client = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
                {
                    Content = new ByteArrayContent(payload),
                })))
         using (var service = new UpdateService(client, string.Empty, string.Empty))
         {
-            var update = new UpdateInfo(new Version(2, 4, 0), "v2.4.0", "StarCleaner 2.4.0", string.Empty, "https://example.com/StarCleaner.exe", "GitHub", payloadHash, payload.Length);
+            var update = new UpdateInfo(new Version(2, 4, 0), "v2.4.0", "StarCleaner 2.4.0", string.Empty, "https://github.com/example/StarCleaner/releases/download/v2.4.0/StarCleaner.exe", "GitHub", payloadHash, payload.Length);
             var path = await service.DownloadUpdateAsync(update, scope.Root);
             AssertTrue(File.Exists(path), "Downloaded update should exist.");
             AssertEqual((long)payload.Length, new FileInfo(path).Length);
-            AssertEqual(payloadHash, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))));
+            AssertEqual(payloadHash, Compat.Sha256Hex(File.ReadAllBytes(path)));
 
             var badUpdate = update with { Sha256 = new string('B', 64) };
             var failed = false;
@@ -1367,6 +1385,66 @@ internal static class Program
             }
 
             AssertTrue(failed, "Checksum mismatch must reject downloaded update.");
+
+            var missingHash = update with { Sha256 = null };
+            var missingHashRejected = false;
+            try
+            {
+                await service.DownloadUpdateAsync(missingHash, scope.Root);
+            }
+            catch (InvalidDataException)
+            {
+                missingHashRejected = true;
+            }
+
+            AssertTrue(missingHashRejected, "An update without SHA-256 must be rejected.");
+        }
+
+        // Redirects are followed only over HTTPS and only on official release hosts.
+        var redirectHits = 0;
+        using (var client = new HttpClient(new StubHttpMessageHandler(request =>
+               {
+                   redirectHits++;
+                   if (request.RequestUri!.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase))
+                   {
+                       var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                       redirect.Headers.Location = new Uri("https://objects.githubusercontent.com/StarCleaner.exe");
+                       return redirect;
+                   }
+
+                   return new HttpResponseMessage(HttpStatusCode.OK)
+                   {
+                       Content = new ByteArrayContent(payload),
+                   };
+               })))
+        using (var service = new UpdateService(client, string.Empty, string.Empty))
+        {
+            var update = new UpdateInfo(new Version(2, 4, 1), "v2.4.1", "StarCleaner 2.4.1", string.Empty, "https://github.com/example/StarCleaner/releases/download/v2.4.1/StarCleaner.exe", "GitHub", payloadHash, payload.Length);
+            var path = await service.DownloadUpdateAsync(update, scope.Root);
+            AssertTrue(File.Exists(path), "HTTPS GitHub redirect should be followed.");
+            AssertEqual(2, redirectHits);
+        }
+
+        using (var client = new HttpClient(new StubHttpMessageHandler(_ =>
+               {
+                   var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                   redirect.Headers.Location = new Uri("http://example.com/StarCleaner.exe");
+                   return redirect;
+               })))
+        using (var service = new UpdateService(client, string.Empty, string.Empty))
+        {
+            var update = new UpdateInfo(new Version(2, 4, 2), "v2.4.2", "StarCleaner 2.4.2", string.Empty, "https://github.com/example/StarCleaner/releases/download/v2.4.2/StarCleaner.exe", "GitHub", payloadHash, payload.Length);
+            var blocked = false;
+            try
+            {
+                await service.DownloadUpdateAsync(update, scope.Root);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException)
+            {
+                blocked = true;
+            }
+
+            AssertTrue(blocked, "A redirect from HTTPS to HTTP must be rejected.");
         }
     }
 
@@ -1697,6 +1775,66 @@ internal static class Program
         AssertTrue(!ResidualDisposer.IsSafeResidualDirectory(@"C:\$RECYCLE.BIN\victim"), "Recycle Bin name must be rejected case-insensitively.");
         AssertTrue(!ResidualDisposer.IsSafeResidualDirectory(@"C:\system volume information\victim"), "System Volume Information must be rejected case-insensitively.");
         AssertTrue(!ResidualDisposer.IsSafeResidualDirectory(@"C:\RECOVERY\victim"), "Recovery must be rejected case-insensitively.");
+
+        // Shared/public profiles are not disposable app leftovers.
+        AssertTrue(!ResidualDisposer.IsSafeResidualDirectory(@"C:\Users\Public"), "The Public profile root must be rejected.");
+        AssertTrue(!ResidualDisposer.IsSafeResidualDirectory(@"C:\Users\Default"), "The Default profile root must be rejected.");
+        var publicRoot = Environment.GetEnvironmentVariable("PUBLIC");
+        if (!string.IsNullOrWhiteSpace(publicRoot))
+        {
+            AssertTrue(!ResidualDisposer.IsSafeResidualDirectory(Path.Combine(publicRoot, "StarCleanerTestLeftover")), "Paths inside the Public profile must be rejected.");
+        }
+
+        var commonDocuments = Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments);
+        if (!string.IsNullOrWhiteSpace(commonDocuments))
+        {
+            AssertTrue(!ResidualDisposer.IsSafeResidualDirectory(Path.Combine(commonDocuments, "StarCleanerTestLeftover")), "All-users documents must be rejected.");
+        }
+
+        AssertTrue(PathSafety.IsReparsePointOrUnderReparsePoint(link), "Junction paths must be detected.");
+        AssertTrue(!PathSafety.IsReparsePointOrUnderReparsePoint(scope.Root), "An ordinary directory must not be treated as a reparse point.");
+        AssertTrue(ResidualScanner.TryExtractExecutablePath(@"\\server\share\app.exe") is null, "UNC startup paths must not be inspected.");
+        AssertTrue(!ResidualDisposer.IsSafeResidualDirectory(@"\\server\share\a\b"), "UNC leftover paths must be rejected.");
+
+        // Writes must fail closed when a user-writable data folder is a junction.
+        var settingsTarget = Path.Combine(outside, "settings-target");
+        Directory.CreateDirectory(settingsTarget);
+        var settingsLink = Path.Combine(scope.Root, "settings-junction");
+        CreateJunction(settingsLink, settingsTarget);
+        new SettingsStore(Path.Combine(settingsLink, "settings.json")).SaveLanguage(AppLanguage.English);
+        AssertTrue(!File.Exists(Path.Combine(settingsTarget, "settings.json")), "Settings must not be written through a junction.");
+
+        // Scheduled-task XML must not expand DTDs or external entities.
+        var taskDirectory = Path.Combine(scope.Root, "tasks-dtd");
+        Directory.CreateDirectory(taskDirectory);
+        var externalFile = Path.Combine(outside, "external.txt");
+        File.WriteAllText(externalFile, "xxe-sentinel");
+        File.WriteAllText(
+            Path.Combine(taskDirectory, "EvilTask"),
+            "<?xml version=\"1.0\"?><!DOCTYPE Tasks [<!ENTITY xxe SYSTEM \"" + new Uri(externalFile).AbsoluteUri +
+            "\">]><Tasks><Actions><Exec><Command>&xxe;</Command></Exec></Actions></Tasks>");
+        AssertEqual(0, ScheduledTaskReader.ReadAll(taskDirectory).Count, "Task XML with DTD/entities must be rejected.");
+
+        var badTask = ResidualDisposer.Dispose(
+            new[]
+            {
+                new ResidualItem(
+                    ResidualKind.ScheduledTaskTargetMissing,
+                    "BadTask",
+                    string.Empty,
+                    string.Empty,
+                    string.Empty,
+                    null,
+                    new ResidualAction(
+                        ResidualActionKind.DeleteScheduledTask,
+                        TaskName: @"\..\EvilTask",
+                        TaskFile: Path.Combine(taskDirectory, "EvilTask"))),
+            },
+            new[] { scope.Root },
+            taskDirectory);
+        AssertEqual(0, badTask.Succeeded);
+        AssertEqual(1, badTask.Failed);
+        AssertTrue(File.Exists(Path.Combine(taskDirectory, "EvilTask")), "A task name with parent traversal must not be deleted.");
     }
 
     private static async Task CleanSnapshotTests()
@@ -1931,7 +2069,7 @@ internal static class Program
 
         var catalog = CleanCatalog.CreateDefault(env);
         var all = catalog.Categories.SelectMany(category => category.Targets).ToList();
-        var ids = all.Select(target => target.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var ids = new HashSet<string>(all.Select(target => target.Id), StringComparer.OrdinalIgnoreCase);
 
         AssertEqual(3, catalog.GetCategory(CleanCategoryKind.SystemTemp).Targets.Count);
         AssertTrue(ids.Contains("user-temp") && ids.Contains("local-temp") && ids.Contains("windows-temp"), "All three temp locations should be present when TEMP is custom.");
@@ -1976,7 +2114,9 @@ internal static class Program
         AssertTrue(WindowsSupport.SupportsStorageSense(15063), "Windows 10 1703 introduced Storage Sense.");
         AssertTrue(WindowsSupport.SupportsStorageSense(19045), "Windows 10 22H2 should be supported.");
         AssertTrue(WindowsSupport.SupportsStorageSense(22000), "Windows 11 21H2 should be supported.");
-        AssertTrue(WindowsSupport.IsStorageSenseSupported, "Current test host should support Storage Sense.");
+        AssertTrue(!WindowsSupport.SupportsStorageSense(17763, true), "Windows Server should use disk cleanup instead of Storage Sense.");
+        AssertTrue(!WindowsSupport.SupportsStorageSense(22000, true), "Windows Server 2025 should not expose consumer Storage Sense.");
+        AssertTrue(WindowsSupport.IsStorageSenseSupported == WindowsSupport.SupportsStorageSense(Environment.OSVersion.Version.Build, WindowsSupport.IsWindowsServer), "Current host availability must match the detected build and SKU.");
     }
 
     private static void LocalizationTests()
@@ -2183,11 +2323,7 @@ internal static class Program
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
-        startInfo.ArgumentList.Add("/c");
-        startInfo.ArgumentList.Add("mklink");
-        startInfo.ArgumentList.Add("/J");
-        startInfo.ArgumentList.Add(linkPath);
-        startInfo.ArgumentList.Add(targetPath);
+        startInfo.Arguments = $"/c mklink /J \"{linkPath}\" \"{targetPath}\"";
 
         using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("Could not start cmd.exe to create a junction.");
         var output = process.StandardOutput.ReadToEnd();

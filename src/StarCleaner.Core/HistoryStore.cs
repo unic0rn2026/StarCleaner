@@ -26,7 +26,7 @@ public sealed class HistoryStore
 {
     public const int MaxEntries = 30;
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    private static JsonSerializerOptions CreateJsonOptions() => new()
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -58,7 +58,7 @@ public sealed class HistoryStore
 
     public IReadOnlyList<HistoryEntry> Add(HistoryEntry entry)
     {
-        ArgumentNullException.ThrowIfNull(entry);
+        Compat.ThrowIfNull(entry);
         lock (_gate)
         {
             var entries = LoadCore().ToList();
@@ -79,7 +79,7 @@ public sealed class HistoryStore
         {
             try
             {
-                if (File.Exists(_filePath))
+                if (!PathSafety.IsReparsePointOrUnderReparsePoint(_filePath) && File.Exists(_filePath))
                 {
                     File.Delete(_filePath);
                 }
@@ -95,7 +95,9 @@ public sealed class HistoryStore
     {
         try
         {
-            if (!File.Exists(_filePath) || new FileInfo(_filePath).Length > 4 * 1024 * 1024)
+            if (PathSafety.IsReparsePointOrUnderReparsePoint(_filePath) ||
+                !File.Exists(_filePath) ||
+                new FileInfo(_filePath).Length > 4 * 1024 * 1024)
             {
                 // History is capped at 30 small entries; refuse unexpectedly huge or
                 // corrupted files instead of loading them into memory.
@@ -103,7 +105,7 @@ public sealed class HistoryStore
             }
 
             var json = File.ReadAllText(_filePath);
-            var loaded = JsonSerializer.Deserialize<List<HistoryEntry>>(json, JsonOptions) ?? new List<HistoryEntry>();
+            var loaded = JsonSerializer.Deserialize<List<HistoryEntry>>(json, CreateJsonOptions()) ?? new List<HistoryEntry>();
             return loaded
                 .Where(item => item is not null)
                 .Select(Sanitize)
@@ -125,19 +127,27 @@ public sealed class HistoryStore
         // indexer is inspecting the freshly written file, so retry briefly.
         var directory = Path.GetDirectoryName(_filePath);
         var temporaryPath = _filePath + ".tmp";
-        var json = JsonSerializer.Serialize(entries, JsonOptions);
+        var json = JsonSerializer.Serialize(entries, CreateJsonOptions());
 
         for (var attempt = 0; attempt < 4; attempt++)
         {
             try
             {
-                if (!string.IsNullOrWhiteSpace(directory))
+                if (string.IsNullOrWhiteSpace(directory) ||
+                    PathSafety.IsReparsePointOrUnderReparsePoint(directory))
                 {
-                    Directory.CreateDirectory(directory);
+                    return;
+                }
+
+                Directory.CreateDirectory(directory);
+                if (PathSafety.IsReparsePointOrUnderReparsePoint(temporaryPath) ||
+                    PathSafety.IsReparsePointOrUnderReparsePoint(_filePath))
+                {
+                    return;
                 }
 
                 File.WriteAllText(temporaryPath, json);
-                File.Move(temporaryPath, _filePath, overwrite: true);
+                Compat.MoveFileOverwrite(temporaryPath, _filePath);
                 return;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -167,7 +177,10 @@ public sealed class HistoryStore
 
         try
         {
-            File.WriteAllText(_filePath, json);
+            if (!PathSafety.IsReparsePointOrUnderReparsePoint(_filePath))
+            {
+                File.WriteAllText(_filePath, json);
+            }
         }
         catch
         {

@@ -5,10 +5,11 @@ namespace StarCleaner.App;
 
 internal sealed class StartupOptions
 {
-    private StartupOptions(string? sandboxRoot, bool openLeftovers)
+    private StartupOptions(string? sandboxRoot, bool openLeftovers, bool openApps)
     {
         SandboxRoot = sandboxRoot;
         OpenLeftovers = openLeftovers;
+        OpenApps = openApps;
     }
 
     public static string Usage => Localization.Get("StartupUsage");
@@ -18,10 +19,14 @@ internal sealed class StartupOptions
     /// <summary>Opened by the "restart as administrator" handoff after UAC.</summary>
     public bool OpenLeftovers { get; }
 
+    /// <summary>Opened by the common-apps cleanup elevation handoff.</summary>
+    public bool OpenApps { get; }
+
     public static StartupOptions Parse(string[] args)
     {
         string? sandboxRoot = null;
         var openLeftovers = false;
+        var openApps = false;
         for (var index = 0; index < args.Length; index++)
         {
             var argument = args[index];
@@ -36,7 +41,7 @@ internal sealed class StartupOptions
             }
             else if (argument.StartsWith("--sandbox=", StringComparison.OrdinalIgnoreCase))
             {
-                var value = argument["--sandbox=".Length..];
+                var value = argument.Substring("--sandbox=".Length);
                 if (string.IsNullOrWhiteSpace(value))
                 {
                     throw new ArgumentException(Localization.Get("CliSandboxMissing"));
@@ -47,6 +52,10 @@ internal sealed class StartupOptions
             else if (argument.Equals("--open-leftovers", StringComparison.OrdinalIgnoreCase))
             {
                 openLeftovers = true;
+            }
+            else if (argument.Equals("--open-apps", StringComparison.OrdinalIgnoreCase))
+            {
+                openApps = true;
             }
             else if (argument.Equals("--help", StringComparison.OrdinalIgnoreCase) ||
                      argument.Equals("-h", StringComparison.OrdinalIgnoreCase) ||
@@ -60,6 +69,6 @@ internal sealed class StartupOptions
             }
         }
 
-        return new StartupOptions(sandboxRoot, openLeftovers);
+        return new StartupOptions(sandboxRoot, openLeftovers, openApps);
     }
 }

@@ -442,14 +442,14 @@ public sealed class HistoryEntryViewModel
         }
 
         return localTime.Year == now.Year
-            ? string.Create(CultureInfo.InvariantCulture, $"{localTime.Month}月{localTime.Day}日 {localTime:HH:mm}")
-            : string.Create(CultureInfo.InvariantCulture, $"{localTime.Year}年{localTime.Month}月{localTime.Day}日 {localTime:HH:mm}");
+            ? $"{localTime.Month}月{localTime.Day}日 {localTime.ToString("HH:mm", CultureInfo.InvariantCulture)}"
+            : $"{localTime.Year}年{localTime.Month}月{localTime.Day}日 {localTime.ToString("HH:mm", CultureInfo.InvariantCulture)}";
     }
 
     private static string LocalizeCategoryName(string value)
     {
         if (value.StartsWith("App:", StringComparison.OrdinalIgnoreCase) &&
-            AppCleanupRules.TryParseAppId(value[4..], out var appKind))
+            AppCleanupRules.TryParseAppId(value.Substring(4), out var appKind))
         {
             return Localization.Get(GetAppNameKey(appKind));
         }

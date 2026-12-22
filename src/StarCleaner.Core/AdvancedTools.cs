@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using System.Xml;
 using System.Xml.Linq;
 using Microsoft.Win32;
 
@@ -90,15 +91,6 @@ public sealed record ShortcutEntry(string ShortcutPath, string TargetPath);
 /// </summary>
 internal static class AdvancedFileWalker
 {
-    private static readonly EnumerationOptions EnumerationOptions = new()
-    {
-        IgnoreInaccessible = true,
-        RecurseSubdirectories = false,
-        ReturnSpecialDirectories = false,
-        AttributesToSkip = 0,
-        MatchType = MatchType.Simple,
-    };
-
     public static void Walk(
         IEnumerable<string> roots,
         long minimumBytes,
@@ -137,7 +129,7 @@ internal static class AdvancedFileWalker
                 FileSystemInfo[] entries;
                 try
                 {
-                    entries = new DirectoryInfo(directory).GetFileSystemInfos("*", EnumerationOptions);
+                    entries = Compat.GetFileSystemInfos(directory);
                 }
                 catch
                 {
@@ -278,8 +270,10 @@ public static class DuplicateFileScanner
             });
 
         var groups = new List<DuplicateGroup>();
-        foreach (var (size, candidates) in bySize)
+        foreach (var group in bySize)
         {
+            var size = group.Key;
+            var candidates = group.Value;
             if (candidates.Count < 2)
             {
                 continue;
@@ -371,12 +365,12 @@ public static class DuplicateFileScanner
             {
                 var length = (int)Math.Min(PartialHashBytes, stream.Length);
                 var buffer = new byte[length];
-                stream.ReadExactly(buffer, 0, length);
-                return Convert.ToHexString(SHA256.HashData(buffer));
+                Compat.ReadExactly(stream, buffer, 0, length);
+                return Compat.Sha256Hex(buffer);
             }
 
             using var sha = SHA256.Create();
-            return Convert.ToHexString(sha.ComputeHash(stream));
+                return Compat.ToHex(sha.ComputeHash(stream));
         }
         catch
         {
@@ -423,12 +417,12 @@ public static class ResidualScanner
         Func<string, bool> fileExists,
         Func<string, bool> directoryExists)
     {
-        ArgumentNullException.ThrowIfNull(uninstallEntries);
-        ArgumentNullException.ThrowIfNull(startupEntries);
-        ArgumentNullException.ThrowIfNull(scheduledTasks);
-        ArgumentNullException.ThrowIfNull(shortcuts);
-        ArgumentNullException.ThrowIfNull(fileExists);
-        ArgumentNullException.ThrowIfNull(directoryExists);
+        Compat.ThrowIfNull(uninstallEntries);
+        Compat.ThrowIfNull(startupEntries);
+        Compat.ThrowIfNull(scheduledTasks);
+        Compat.ThrowIfNull(shortcuts);
+        Compat.ThrowIfNull(fileExists);
+        Compat.ThrowIfNull(directoryExists);
 
         var results = new List<ResidualItem>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -622,7 +616,7 @@ public static class ResidualScanner
 
         var text = command.Trim();
         string token;
-        if (text.StartsWith('"'))
+        if (text.StartsWith("\""))
         {
             var end = text.IndexOf('"', 1);
             if (end <= 1)
@@ -630,7 +624,7 @@ public static class ResidualScanner
                 return null;
             }
 
-            token = text[1..end];
+                token = text.Substring(1, end - 1);
         }
         else
         {
@@ -659,7 +653,10 @@ public static class ResidualScanner
             return null;
         }
 
-        if (string.IsNullOrWhiteSpace(expanded) || expanded.Contains('%') || !Path.IsPathFullyQualified(expanded))
+        if (string.IsNullOrWhiteSpace(expanded) ||
+            expanded.Contains('%') ||
+            !Compat.IsPathFullyQualified(expanded) ||
+            !PathSafety.IsLocalDrivePath(expanded))
         {
             return null;
         }
@@ -744,7 +741,10 @@ public static class ResidualScanner
         try
         {
             var expanded = Environment.ExpandEnvironmentVariables(raw.Trim().Trim('"'));
-            if (string.IsNullOrWhiteSpace(expanded))
+            if (string.IsNullOrWhiteSpace(expanded) ||
+                expanded.Contains('%') ||
+                !Compat.IsPathFullyQualified(expanded) ||
+                !PathSafety.IsLocalDrivePath(expanded))
             {
                 return null;
             }
@@ -769,7 +769,10 @@ public static class ResidualScanner
         try
         {
             var expanded = Environment.ExpandEnvironmentVariables(raw.Trim().Trim('"'));
-            if (string.IsNullOrWhiteSpace(expanded) || expanded.Contains('%') || !Path.IsPathFullyQualified(expanded))
+            if (string.IsNullOrWhiteSpace(expanded) ||
+                expanded.Contains('%') ||
+                !Compat.IsPathFullyQualified(expanded) ||
+                !PathSafety.IsLocalDrivePath(expanded))
             {
                 return null;
             }
@@ -877,15 +880,6 @@ public static class ScheduledTaskReader
 {
     private const long MaxTaskFileBytes = 4L * 1024 * 1024;
 
-    private static readonly EnumerationOptions TaskEnumerationOptions = new()
-    {
-        IgnoreInaccessible = true,
-        RecurseSubdirectories = true,
-        ReturnSpecialDirectories = false,
-        AttributesToSkip = FileAttributes.ReparsePoint,
-        MatchType = MatchType.Simple,
-    };
-
     public static IReadOnlyList<ScheduledTaskEntry> ReadAll(string tasksDirectory)
     {
         var results = new List<ScheduledTaskEntry>();
@@ -897,7 +891,7 @@ public static class ScheduledTaskReader
         string[] files;
         try
         {
-            files = Directory.EnumerateFiles(tasksDirectory, "*", TaskEnumerationOptions).ToArray();
+            files = Compat.EnumerateFilesRecursive(tasksDirectory, "*").ToArray();
         }
         catch
         {
@@ -915,7 +909,15 @@ public static class ScheduledTaskReader
                     continue;
                 }
 
-                var document = XDocument.Load(file);
+                using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+                var readerSettings = new XmlReaderSettings
+                {
+                    DtdProcessing = DtdProcessing.Prohibit,
+                    XmlResolver = null,
+                    MaxCharactersInDocument = MaxTaskFileBytes,
+                };
+                using var reader = XmlReader.Create(stream, readerSettings);
+                var document = XDocument.Load(reader);
                 var actions = new List<ScheduledTaskAction>();
                 foreach (var exec in document.Descendants().Where(element =>
                              element.Name.LocalName.Equals("Exec", StringComparison.OrdinalIgnoreCase)))
@@ -939,7 +941,7 @@ public static class ScheduledTaskReader
                     continue;
                 }
 
-                var relative = Path.GetRelativePath(tasksDirectory, file).Replace(Path.DirectorySeparatorChar, '\\');
+                var relative = Compat.GetRelativePath(tasksDirectory, file).Replace(Path.DirectorySeparatorChar, '\\');
                 results.Add(new ScheduledTaskEntry("\\" + relative, file, actions));
             }
             catch
@@ -957,15 +959,6 @@ public static class ScheduledTaskReader
 /// <summary>Finds .lnk shortcuts under the given roots and reads their stored target paths.</summary>
 public static class ShortcutScanner
 {
-    private static readonly EnumerationOptions ShortcutEnumerationOptions = new()
-    {
-        IgnoreInaccessible = true,
-        RecurseSubdirectories = true,
-        ReturnSpecialDirectories = false,
-        AttributesToSkip = FileAttributes.ReparsePoint,
-        MatchType = MatchType.Simple,
-    };
-
     public static IReadOnlyList<ShortcutEntry> ReadAll(IEnumerable<string> roots)
     {
         var results = new List<ShortcutEntry>();
@@ -994,7 +987,7 @@ public static class ShortcutScanner
             IEnumerable<string> files;
             try
             {
-                files = Directory.EnumerateFiles(root, "*.lnk", ShortcutEnumerationOptions);
+                files = Compat.EnumerateFilesRecursive(root, "*.lnk");
             }
             catch
             {
@@ -1034,7 +1027,10 @@ public static class ShortcutScanner
                     continue;
                 }
 
-                if (string.IsNullOrWhiteSpace(expanded) || expanded.Contains('%') || !Path.IsPathFullyQualified(expanded))
+                if (string.IsNullOrWhiteSpace(expanded) ||
+                    expanded.Contains('%') ||
+                    !Compat.IsPathFullyQualified(expanded) ||
+                    !PathSafety.IsLocalDrivePath(expanded))
                 {
                     continue;
                 }
@@ -1214,21 +1210,12 @@ public static class ResidualDisposer
         @"Software\Microsoft\Windows\CurrentVersion\RunOnce",
     };
 
-    private static readonly EnumerationOptions TreeEnumerationOptions = new()
-    {
-        IgnoreInaccessible = true,
-        RecurseSubdirectories = false,
-        ReturnSpecialDirectories = false,
-        AttributesToSkip = 0,
-        MatchType = MatchType.Simple,
-    };
-
     public static ResidualDisposeResult Dispose(
         IEnumerable<ResidualItem> items,
         IEnumerable<string>? shortcutRoots = null,
         string? tasksRoot = null)
     {
-        ArgumentNullException.ThrowIfNull(items);
+        Compat.ThrowIfNull(items);
 
         var roots = (shortcutRoots ?? ResidualScanner.GetShortcutRoots())
             .Where(root => !string.IsNullOrWhiteSpace(root))
@@ -1332,10 +1319,10 @@ public static class ResidualDisposer
             return ResidualDisposeOutcome.Failed;
         }
 
-        var subKeyName = fullPath[UninstallRegistryPrefix.Length..].Trim('\\');
+        var subKeyName = fullPath.Substring(UninstallRegistryPrefix.Length).Trim('\\');
         if (string.IsNullOrWhiteSpace(subKeyName) ||
-            subKeyName.Contains('\\') ||
-            subKeyName.Contains('/') ||
+            subKeyName.Contains("\\") ||
+            subKeyName.Contains("/") ||
             subKeyName is "." or "..")
         {
             return ResidualDisposeOutcome.Failed;
@@ -1399,6 +1386,12 @@ public static class ResidualDisposer
             return ResidualDisposeOutcome.Failed;
         }
 
+        var taskName = action.TaskName.Trim();
+        if (!IsSafeTaskName(taskName))
+        {
+            return ResidualDisposeOutcome.Failed;
+        }
+
         var normalizedTasksRoot = NormalizePathOrNull(tasksRoot);
         if (normalizedTasksRoot is null)
         {
@@ -1412,7 +1405,7 @@ public static class ResidualDisposer
         var isDefaultRoot = defaultTasksRoot is not null &&
                             PathSafety.PathsEqual(normalizedTasksRoot, defaultTasksRoot);
 
-        if (isDefaultRoot && TryDeleteTaskViaCom(action.TaskName))
+        if (isDefaultRoot && TryDeleteTaskViaCom(taskName))
         {
             return ResidualDisposeOutcome.Succeeded;
         }
@@ -1420,7 +1413,9 @@ public static class ResidualDisposer
         // Fallback (also used by isolated tests): remove only the task definition
         // file when it is strictly inside the Tasks directory and is not a link.
         var taskFile = NormalizePathOrNull(action.TaskFile);
-        if (taskFile is null || !PathSafety.IsSubPath(taskFile, normalizedTasksRoot))
+        if (taskFile is null ||
+            !PathSafety.IsSubPath(taskFile, normalizedTasksRoot) ||
+            SafeDirectoryWalker.HasReparsePointAncestor(taskFile))
         {
             return ResidualDisposeOutcome.Failed;
         }
@@ -1438,6 +1433,31 @@ public static class ResidualDisposer
 
         File.Delete(taskFile);
         return ResidualDisposeOutcome.Succeeded;
+    }
+
+    private static bool IsSafeTaskName(string taskName)
+    {
+        if (string.IsNullOrWhiteSpace(taskName) ||
+            taskName.Length < 2 ||
+            taskName[0] != '\\' ||
+            taskName[1] == '\\')
+        {
+            return false;
+        }
+
+        foreach (var segment in taskName.Substring(1).Split('\\'))
+        {
+            if (string.IsNullOrWhiteSpace(segment) ||
+                segment == "." ||
+                segment == ".." ||
+                segment.IndexOf('/') >= 0 ||
+                segment.IndexOf('\0') >= 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool TryDeleteTaskViaCom(string taskName)
@@ -1585,7 +1605,7 @@ public static class ResidualDisposer
     public static bool IsSafeResidualDirectory(string path)
     {
         var normalized = NormalizePathOrNull(path);
-        if (normalized is null)
+        if (normalized is null || !PathSafety.IsLocalDrivePath(normalized))
         {
             return false;
         }
@@ -1596,7 +1616,7 @@ public static class ResidualDisposer
             return false;
         }
 
-        var relative = normalized.Length > driveRoot.Length ? normalized[driveRoot.Length..] : string.Empty;
+        var relative = normalized.Length > driveRoot.Length ? normalized.Substring(driveRoot.Length) : string.Empty;
         var segments = relative.Split(
             new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
             StringSplitOptions.RemoveEmptyEntries);
@@ -1608,6 +1628,13 @@ public static class ResidualDisposer
         if (segments[0].Equals("$Recycle.Bin", StringComparison.OrdinalIgnoreCase) ||
             segments[0].Equals("System Volume Information", StringComparison.OrdinalIgnoreCase) ||
             segments[0].Equals("Recovery", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        // Never treat a whole user profile (C:\Users\<name>, Public, Default,
+        // All Users) as a disposable leftover directory.
+        if (segments[0].Equals("Users", StringComparison.OrdinalIgnoreCase) && segments.Length <= 2)
         {
             return false;
         }
@@ -1627,6 +1654,13 @@ public static class ResidualDisposer
         }
 
         var env = CleanerEnvironment.FromMachine();
+        var commonDocuments = Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments);
+        var publicRoot = Environment.GetEnvironmentVariable("PUBLIC");
+        if (string.IsNullOrWhiteSpace(publicRoot) && !string.IsNullOrWhiteSpace(commonDocuments))
+        {
+            publicRoot = Path.GetDirectoryName(commonDocuments);
+        }
+
         var protectedExactOrAncestors = new List<string?>
         {
             env.UserProfile,
@@ -1643,6 +1677,12 @@ public static class ResidualDisposer
             Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
             Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),
             Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
+            commonDocuments,
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup),
+            publicRoot,
         };
 
         foreach (var root in protectedExactOrAncestors)
@@ -1660,6 +1700,12 @@ public static class ResidualDisposer
             Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
             Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),
             Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
+            commonDocuments,
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup),
+            publicRoot,
             Path.Combine(env.UserProfile, "Downloads"),
             Path.Combine(env.UserProfile, "OneDrive"),
         };
@@ -1669,6 +1715,16 @@ public static class ResidualDisposer
             {
                 return false;
             }
+        }
+
+        // Leftover directories may live in the current user's profile, but never
+        // in another profile, the Public profile, Default or All Users.
+        var usersRoot = Path.GetDirectoryName(env.UserProfile);
+        if (!string.IsNullOrWhiteSpace(usersRoot) &&
+            PathSafety.IsSubPath(normalized, usersRoot) &&
+            !PathSafety.IsSubPath(normalized, env.UserProfile))
+        {
+            return false;
         }
 
         var protectedSubtrees = new[]
@@ -1693,10 +1749,29 @@ public static class ResidualDisposer
 
     private static ResidualDisposeOutcome DeleteDirectoryTree(string directory)
     {
+        try
+        {
+            var directoryAttributes = File.GetAttributes(directory);
+            if ((directoryAttributes & FileAttributes.Directory) == 0 ||
+                (directoryAttributes & FileAttributes.ReparsePoint) != 0 ||
+                SafeDirectoryWalker.HasReparsePointAncestor(directory))
+            {
+                return ResidualDisposeOutcome.Failed;
+            }
+        }
+        catch (Exception ex) when (IsAccessDenied(ex))
+        {
+            return ResidualDisposeOutcome.AccessDenied;
+        }
+        catch
+        {
+            return ResidualDisposeOutcome.Failed;
+        }
+
         FileSystemInfo[] entries;
         try
         {
-            entries = new DirectoryInfo(directory).GetFileSystemInfos("*", TreeEnumerationOptions);
+            entries = new DirectoryInfo(directory).GetFileSystemInfos();
         }
         catch (Exception ex) when (IsAccessDenied(ex))
         {
@@ -1761,6 +1836,12 @@ public static class ResidualDisposer
 
         try
         {
+            var latestAttributes = File.GetAttributes(directory);
+            if ((latestAttributes & FileAttributes.ReparsePoint) != 0)
+            {
+                return Worst(outcome, ResidualDisposeOutcome.Failed);
+            }
+
             Directory.Delete(directory, recursive: false);
         }
         catch (Exception ex) when (IsAccessDenied(ex))
