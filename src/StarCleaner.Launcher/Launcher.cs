@@ -8,6 +8,12 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
+[assembly: AssemblyTitle("StarCleaner")]
+[assembly: AssemblyProduct("StarCleaner")]
+[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyFileVersion("2.3.0.0")]
+[assembly: AssemblyInformationalVersion("2.3.0")]
+
 namespace StarCleaner.Launcher
 {
     /// <summary>
@@ -24,8 +30,14 @@ namespace StarCleaner.Launcher
         [STAThread]
         private static int Main(string[] args)
         {
+            if (args.Length >= 3 && string.Equals(args[0], "--apply-update", StringComparison.OrdinalIgnoreCase))
+            {
+                return ApplyUpdate(args);
+            }
+
             try
             {
+                CleanupUpdateCache();
                 var assembly = Assembly.GetExecutingAssembly();
                 var payloadHash = ComputeResourceHash(assembly, PayloadResourceName);
                 var versionName = payloadHash.Substring(0, 16);
@@ -65,6 +77,8 @@ namespace StarCleaner.Launcher
                             WindowStyle = ProcessWindowStyle.Normal,
                             Arguments = BuildArguments(args),
                         };
+                        startInfo.EnvironmentVariables["STARCLEANER_LAUNCHER_PATH"] =
+                            Assembly.GetExecutingAssembly().Location;
                         Process.Start(startInfo);
                         return 0;
                     }
@@ -96,6 +110,140 @@ namespace StarCleaner.Launcher
                 }
 
                 return 1;
+            }
+        }
+
+        private static int ApplyUpdate(string[] args)
+        {
+            try
+            {
+                var targetPath = Path.GetFullPath(args[1]);
+                if (!File.Exists(targetPath))
+                {
+                    throw new FileNotFoundException("Target launcher was not found.", targetPath);
+                }
+
+                if (!string.Equals(Path.GetFileName(targetPath), "StarCleaner.exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("Update target must be StarCleaner.exe.");
+                }
+
+                var targetVersion = FileVersionInfo.GetVersionInfo(targetPath);
+                if (!string.IsNullOrWhiteSpace(targetVersion.ProductName) &&
+                    !string.Equals(targetVersion.ProductName, "StarCleaner", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("Update target is not a StarCleaner launcher.");
+                }
+
+                int previousProcessId;
+                if (int.TryParse(args[2], out previousProcessId))
+                {
+                    try
+                    {
+                        var previous = Process.GetProcessById(previousProcessId);
+                        previous.WaitForExit(30000);
+                    }
+                    catch
+                    {
+                        // The previous process may already have exited.
+                    }
+                }
+
+                var sourcePath = Assembly.GetExecutingAssembly().Location;
+                var copied = false;
+                Exception lastCopyError = null;
+                if (!string.Equals(sourcePath, targetPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    for (var attempt = 0; attempt < 20; attempt++)
+                    {
+                        try
+                        {
+                            File.Copy(sourcePath, targetPath, true);
+                            copied = true;
+                            break;
+                        }
+                        catch (Exception ex)
+                        {
+                            lastCopyError = ex;
+                            Thread.Sleep(500);
+                        }
+                    }
+                }
+                else
+                {
+                    copied = true;
+                }
+
+                if (!copied)
+                {
+                    throw new IOException("无法替换原程序文件，可能被占用或没有写入权限。", lastCopyError);
+                }
+
+                var remaining = new string[Math.Max(0, args.Length - 3)];
+                if (remaining.Length > 0)
+                {
+                    Array.Copy(args, 3, remaining, 0, remaining.Length);
+                }
+
+                var startInfo = new ProcessStartInfo
+                {
+                    FileName = targetPath,
+                    WorkingDirectory = Path.GetDirectoryName(targetPath) ?? string.Empty,
+                    UseShellExecute = true,
+                    WindowStyle = ProcessWindowStyle.Normal,
+                    Arguments = BuildArguments(remaining),
+                };
+                Process.Start(startInfo);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                try
+                {
+                    if (Environment.GetEnvironmentVariable("STARCLEANER_LAUNCHER_NO_DIALOG") != "1")
+                    {
+                        MessageBox.Show(
+                            "星辰清理升级失败：\r\n" + ex.Message,
+                            "星辰清理",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Error);
+                    }
+                }
+                catch
+                {
+                }
+
+                return 1;
+            }
+        }
+
+        private static void CleanupUpdateCache()
+        {
+            try
+            {
+                var directory = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "StarCleaner",
+                    "updates");
+                if (!Directory.Exists(directory))
+                {
+                    return;
+                }
+
+                foreach (var file in Directory.GetFiles(directory))
+                {
+                    try
+                    {
+                        File.Delete(file);
+                    }
+                    catch
+                    {
+                        // The downloaded updater may still be exiting.
+                    }
+                }
+            }
+            catch
+            {
             }
         }
 

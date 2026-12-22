@@ -442,5 +442,13 @@ internal static class LocalizationEn
         ["AdvancedElevationConfirmNote"] = "{0} selected item(s) require administrator rights and cannot be disposed without elevation. Restart as administrator first.",
         ["AdvancedDisposeResultAccessDenied"] = "Cleaned {0}, skipped {1}, {2} failed for lack of permissions: click \"Restart as administrator\" and try again",
         ["ToastSelectionChanged"] = "Selection changed. Please reopen the confirmation dialog and confirm again.",
+
+        // Updates
+        ["UpdateButton"] = "Update",
+        ["UpdateButtonInstalling"] = "Updating…",
+        ["UpdateAvailableTooltip"] = "New version {0} available - click to update",
+        ["UpdateFailed"] = "Update failed: {0}",
+        ["UpdateLauncherMissing"] = "Please launch from StarCleaner.exe to update.",
+        ["UpdateSandboxDisabled"] = "Updates are disabled in sandbox mode.",
     };
 }

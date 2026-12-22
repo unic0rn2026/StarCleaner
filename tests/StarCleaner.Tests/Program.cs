@@ -1,4 +1,8 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Win32;
 using StarCleaner.Core;
 
@@ -68,6 +72,7 @@ internal static class Program
         Tests.Add(("Feishu and Tencent Meeting rules clean verified caches and preserve user data", Sync(FeishuAndTencentMeetingRuleTests)));
         Tests.Add(("Advanced tools find large files, duplicates and dead residual items read-only", Sync(AdvancedToolsTests)));
         Tests.Add(("Residual cleanup disposes only selected registry, task, shortcut and leftover items", Sync(ResidualDisposeTests)));
+        Tests.Add(("Updater checks GitHub/Gitee releases and verifies downloads", UpdateServiceTests));
         Tests.Add(("Residual elevation classification marks administrator-only actions", Sync(ResidualElevationTests)));
         Tests.Add(("Residual path boundary rejects junction ancestors and case variants", Sync(ResidualPathBoundaryTests)));
         Tests.Add(("Clean only deletes files from the scanned confirmation snapshot", CleanSnapshotTests));
@@ -1284,6 +1289,98 @@ internal static class Program
         AssertTrue(residuals.Any(item => item.Kind == ResidualKind.ScheduledTaskTargetMissing && item.DisplayName == @"\Old\DeadTask" && item.Location == startupMissing && item.OpenPath == deadTaskFile), "Dead scheduled task should be reported.");
         AssertTrue(residuals.Any(item => item.Kind == ResidualKind.ShortcutTargetMissing && item.DisplayName == "Dead App" && item.Location == startupMissing && item.OpenPath == deadShortcut), "Dead shortcut should be reported.");
         AssertTrue(residuals.All(item => item.DisplayName != "Present App 2.0" && item.DisplayName != "GoodStartup" && item.DisplayName != @"\Good\GoodTask" && item.DisplayName != "Good App" && item.DisplayName != "System Component" && item.DisplayName != "Security Update" && item.DisplayName != "Child App"), "Healthy, non-app or skipped entries must not be reported.");
+    }
+
+    private static async Task UpdateServiceTests()
+    {
+        using var scope = new TestScope("update-service");
+        var sha = new string('A', 64);
+
+        var githubJson = "{\"tag_name\":\"v2.4.0\",\"name\":\"StarCleaner 2.4.0\",\"body\":\"SHA256: " + sha + "\",\"assets\":[{\"name\":\"StarCleaner.exe\",\"browser_download_url\":\"https://github.com/example/StarCleaner/releases/download/v2.4.0/StarCleaner.exe\",\"size\":61000000}]}";
+        using (var client = new HttpClient(new StubHttpMessageHandler(request =>
+                   new HttpResponseMessage(HttpStatusCode.OK)
+                   {
+                       Content = new StringContent(githubJson, Encoding.UTF8, "application/json"),
+                   })))
+        using (var service = new UpdateService(client, "example/StarCleaner", string.Empty))
+        {
+            var result = await service.CheckForUpdatesAsync(new Version(2, 3, 0, 0));
+            AssertTrue(result.HasUpdate, "Newer GitHub release should be reported.");
+            AssertEqual(new Version(2, 4, 0, 0), result.Update!.Version);
+            AssertEqual("GitHub", result.Update.Source);
+            AssertEqual(sha, result.Update.Sha256);
+            AssertEqual("https://github.com/example/StarCleaner/releases/download/v2.4.0/StarCleaner.exe", result.Update.DownloadUrl);
+
+            var same = await service.CheckForUpdatesAsync(new Version(2, 4, 0, 0));
+            AssertTrue(!same.HasUpdate, "Equal versions must not report an update.");
+        }
+
+        using (var client = new HttpClient(new StubHttpMessageHandler(request =>
+               {
+                   if (request.RequestUri!.Host == "api.github.com")
+                   {
+                       return new HttpResponseMessage(HttpStatusCode.NotFound);
+                   }
+
+                   var giteeJson = "{\"tag_name\":\"v2.5.0\",\"name\":\"2.5.0\",\"body\":\"release notes\",\"assets\":[{\"name\":\"StarCleaner.exe\",\"browser_download_url\":\"https://gitee.com/example/StarCleaner/releases/download/v2.5.0/StarCleaner.exe\",\"size\":123}]}";
+                   return new HttpResponseMessage(HttpStatusCode.OK)
+                   {
+                       Content = new StringContent(giteeJson, Encoding.UTF8, "application/json"),
+                   };
+               })))
+        using (var service = new UpdateService(client, "example/StarCleaner", "example/StarCleaner"))
+        {
+            var result = await service.CheckForUpdatesAsync(new Version(2, 3, 0, 0));
+            AssertTrue(result.HasUpdate && result.Update!.Source == "Gitee", "Gitee release should be used when GitHub fails.");
+            AssertEqual(new Version(2, 5, 0, 0), result.Update!.Version);
+        }
+
+        // Download: matching SHA-256 writes the file and removes temp; mismatching SHA fails.
+        var payload = new byte[1024 * 1024 + 16];
+        for (var i = 0; i < payload.Length; i++)
+        {
+            payload[i] = (byte)(i % 251);
+        }
+
+        var payloadHash = Convert.ToHexString(SHA256.HashData(payload));
+        using (var client = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+               {
+                   Content = new ByteArrayContent(payload),
+               })))
+        using (var service = new UpdateService(client, string.Empty, string.Empty))
+        {
+            var update = new UpdateInfo(new Version(2, 4, 0), "v2.4.0", "StarCleaner 2.4.0", string.Empty, "https://example.com/StarCleaner.exe", "GitHub", payloadHash, payload.Length);
+            var path = await service.DownloadUpdateAsync(update, scope.Root);
+            AssertTrue(File.Exists(path), "Downloaded update should exist.");
+            AssertEqual((long)payload.Length, new FileInfo(path).Length);
+            AssertEqual(payloadHash, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))));
+
+            var badUpdate = update with { Sha256 = new string('B', 64) };
+            var failed = false;
+            try
+            {
+                await service.DownloadUpdateAsync(badUpdate, scope.Root);
+            }
+            catch (InvalidDataException)
+            {
+                failed = true;
+            }
+
+            AssertTrue(failed, "Checksum mismatch must reject downloaded update.");
+        }
+    }
+
+    private sealed class StubHttpMessageHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, HttpResponseMessage> _handler;
+
+        public StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> handler)
+        {
+            _handler = handler;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(_handler(request));
     }
 
     private static void ResidualDisposeTests()

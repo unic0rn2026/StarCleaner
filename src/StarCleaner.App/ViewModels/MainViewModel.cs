@@ -80,6 +80,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
         _isSandboxMode = isSandboxMode;
         _engine = new CleanerEngine(_catalogFactory(), _recycleBinService);
         Advanced = new AdvancedToolsViewModel(_appContext, _isSandboxMode);
+        Update = new UpdateViewModel(_isSandboxMode);
 
         Categories = new ObservableCollection<CategoryViewModel>();
         HistoryEntries = new ObservableCollection<HistoryEntryViewModel>();
@@ -110,6 +111,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
     public bool IsSandboxMode => _isSandboxMode;
 
     public AdvancedToolsViewModel Advanced { get; }
+
+    public UpdateViewModel Update { get; }
 
     public AppLanguage CurrentLanguage => Localization.Current.Language;
 
@@ -471,6 +474,7 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
         RebuildAppsForLanguage();
         Advanced.RefreshLocalization();
+        Update.RefreshLocalization();
         RefreshHistory();
         ResultTitle = Localization.Get("ResultTitleDone");
         ResultFreedText = "0 B";

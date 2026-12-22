@@ -169,6 +169,8 @@ public partial class MainWindow : Window
             {
                 await _viewModel.Advanced.ScanAsync();
             }
+
+            _ = _viewModel.Update.CheckForUpdatesAsync();
         }
         catch (Exception ex)
         {
@@ -841,6 +843,33 @@ public partial class MainWindow : Window
         else
         {
             await StartScanFromUiAsync();
+        }
+    }
+
+    private async void UpdateButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (AnyOverlayVisible() || !_viewModel.Update.CanUpdate)
+        {
+            return;
+        }
+
+        try
+        {
+            var result = await _viewModel.Update.InstallLatestAsync();
+            if (result.Started)
+            {
+                Application.Current.Shutdown();
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(result.Error))
+            {
+                ShowToast(Localization.Format("UpdateFailed", result.Error));
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowToast(Localization.Format("UpdateFailed", ex.Message));
         }
     }
 

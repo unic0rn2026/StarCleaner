@@ -442,5 +442,13 @@ internal static class LocalizationZh
         ["AdvancedElevationConfirmNote"] = "其中 {0} 项需要管理员权限，普通权限下无法处置，请先点击「以管理员身份重新启动」。",
         ["AdvancedDisposeResultAccessDenied"] = "已处置 {0} 项，跳过 {1} 项，{2} 项因权限不足失败：请点击「以管理员身份重新启动」后重试",
         ["ToastSelectionChanged"] = "选择已变更，请重新打开确认框后再确认。",
+
+        // Updates
+        ["UpdateButton"] = "升级",
+        ["UpdateButtonInstalling"] = "升级中…",
+        ["UpdateAvailableTooltip"] = "发现新版本 {0}，点击升级",
+        ["UpdateFailed"] = "升级失败：{0}",
+        ["UpdateLauncherMissing"] = "请从 StarCleaner.exe 启动后再升级。",
+        ["UpdateSandboxDisabled"] = "演练模式下不执行升级。",
     };
 }
