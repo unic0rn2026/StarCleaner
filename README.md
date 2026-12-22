@@ -168,4 +168,6 @@ Windows 更新缓存、`Windows.old`、系统内存转储、系统组件存储�
 
 ## 许可
 
-本项目基于 [MIT License](LICENSE) 开源。
+Copyright (C) 2026 unic0rn2026
+
+本项目基于 [GNU General Public License v3.0](LICENSE) 开源。
