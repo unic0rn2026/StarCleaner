@@ -20,12 +20,18 @@ public partial class MainWindow : Window
     private const int DwmWindowCornerPreferenceRound = 2;
     private const int WmGetMinMaxInfo = 0x0024;
     private const uint MonitorDefaultToNearest = 0x00000002;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpShowWindow = 0x0040;
+    private static readonly IntPtr HwndTop = IntPtr.Zero;
 
     private readonly MainViewModel _viewModel;
     private readonly bool _openLeftoversOnLoad;
     private readonly bool _openAppsOnLoad;
     private readonly DispatcherTimer _toastTimer;
+    private DispatcherTimer? _visibilityTimer;
     private HwndSource? _hwndSource;
+    private bool _userRequestedMinimize;
     private bool _initialized;
     private bool _syncingLanguage;
     private ConfirmAction _confirmAction = ConfirmAction.None;
@@ -141,6 +147,7 @@ public partial class MainWindow : Window
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
         EnsureWindowVisible();
+        ScheduleVisibilityRestore();
         if (_initialized)
         {
             return;
@@ -192,22 +199,65 @@ public partial class MainWindow : Window
 
     private void EnsureWindowVisible()
     {
+        if (_userRequestedMinimize)
+        {
+            return;
+        }
+
         if (WindowState == WindowState.Minimized)
         {
             WindowState = WindowState.Normal;
         }
 
-        Activate();
         var handle = new WindowInteropHelper(this).Handle;
         if (handle != IntPtr.Zero)
         {
+            // A UAC-elevated handoff can be created with SW_SHOWMINNOACTIVE by
+            // the shell; restore both the WPF state and the native window.
             ShowWindow(handle, 9); // SW_RESTORE
+            SetWindowPos(
+                handle,
+                HwndTop,
+                0,
+                0,
+                0,
+                0,
+                SwpNoMove | SwpNoSize | SwpShowWindow);
+        }
+
+        Activate();
+        if (handle != IntPtr.Zero)
+        {
             SetForegroundWindow(handle);
         }
     }
 
+    private void ScheduleVisibilityRestore()
+    {
+        if (_visibilityTimer is not null)
+        {
+            return;
+        }
+
+        // The shell can finish minimizing an elevated process slightly after
+        // Loaded/ContentRendered; re-assert Normal once after the UAC transition settles.
+        _visibilityTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(450),
+        };
+        _visibilityTimer.Tick += (_, _) =>
+        {
+            _visibilityTimer?.Stop();
+            _visibilityTimer = null;
+            EnsureWindowVisible();
+        };
+        _visibilityTimer.Start();
+    }
+
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        _visibilityTimer?.Stop();
+        _visibilityTimer = null;
         if (_viewModel.IsCleaning || _viewModel.IsAppsCleaning)
         {
             e.Cancel = true;
@@ -242,6 +292,11 @@ public partial class MainWindow : Window
 
     private void Window_StateChanged(object? sender, EventArgs e)
     {
+        if (WindowState != WindowState.Minimized)
+        {
+            _userRequestedMinimize = false;
+        }
+
         if (MaximizeGlyph is null || MaximizeButton is null)
         {
             return;
@@ -345,7 +400,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void Minimize_Click(object sender, RoutedEventArgs e)
+    {
+        _userRequestedMinimize = true;
+        WindowState = WindowState.Minimized;
+    }
 
     private void Maximize_Click(object sender, RoutedEventArgs e)
     {
@@ -1135,6 +1194,16 @@ public partial class MainWindow : Window
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(
+        IntPtr hWnd,
+        IntPtr hWndInsertAfter,
+        int x,
+        int y,
+        int cx,
+        int cy,
+        uint uFlags);
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int valueSize);

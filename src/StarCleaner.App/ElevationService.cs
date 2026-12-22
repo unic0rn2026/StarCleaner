@@ -47,6 +47,7 @@ internal static class ElevationService
                 FileName = executable,
                 UseShellExecute = true,
                 Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Normal,
                 WorkingDirectory = AppContext.BaseDirectory,
             };
 

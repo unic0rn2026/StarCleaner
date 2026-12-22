@@ -15,9 +15,9 @@
     <RootNamespace>StarCleaner.App</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>2.4.6</Version>
-    <FileVersion>2.4.6.0</FileVersion>
-    <InformationalVersion>2.4.6</InformationalVersion>
+    <Version>2.4.7</Version>
+    <FileVersion>2.4.7.0</FileVersion>
+    <InformationalVersion>2.4.7</InformationalVersion>
     <Product>星辰清理 StarCleaner</Product>
     <AssemblyTitle>星辰清理 StarCleaner</AssemblyTitle>
     <Description>Bilingual Windows junk cleaner with Chinese and English UI</Description>
