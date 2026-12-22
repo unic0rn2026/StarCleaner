@@ -73,7 +73,10 @@ namespace StarCleaner.Launcher
                         {
                             FileName = appPath,
                             WorkingDirectory = appDirectory,
-                            UseShellExecute = true,
+                            // ProcessStartInfo.EnvironmentVariables requires UseShellExecute=false.
+                            // The launcher is already elevated via its manifest, so the child
+                            // inherits the elevation token.
+                            UseShellExecute = false,
                             WindowStyle = ProcessWindowStyle.Normal,
                             Arguments = BuildArguments(args),
                         };
