@@ -95,3 +95,7 @@ StarCleaner.sln
 | 主界面 |
 | --- |
 | ![主界面](screenshots/zh-01-scanned.png) |
+
+## 许可
+
+本项目基于 [MIT License](LICENSE) 开源。
