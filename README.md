@@ -1,4 +1,4 @@
-# 星辰清理 StarCleaner 2.4.7
+# 星辰清理 StarCleaner 2.4.8
 
 > 一款打开就能用的 Windows 垃圾清理小工具：界面清爽、支持中英文切换，只清理确认过的缓存和临时文件，不碰聊天记录、照片和重要资料。
 
@@ -163,6 +163,8 @@ Windows 更新缓存、`Windows.old`、系统内存转储、系统组件存储�
 | 清理前确认 | Windows 官方深度清理 |
 | --- | --- |
 | ![确认清理](screenshots/apps-zh-03-confirm.png) | ![Windows 官方深度清理](screenshots/official-tools-zh.png) |
+
+---
 
 ---
 

@@ -44,7 +44,8 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
     private static readonly Brush FailedBackgroundBrush = CreateBrush(0xFD, 0xEC, 0xEF);
 
     private readonly bool _isSandbox;
-    private readonly UpdateService _service;
+    private readonly UpdateService? _providedService;
+    private UpdateService? _service;
     private UpdateInfo? _availableUpdate;
     private UpdateCheckState _state = UpdateCheckState.Idle;
     private bool _isInstalling;
@@ -53,8 +54,8 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
     public UpdateViewModel(bool isSandbox, UpdateService? service = null)
     {
         _isSandbox = isSandbox;
-        _service = service ?? new UpdateService();
-        CurrentVersion = NormalizeVersion(Assembly.GetEntryAssembly()?.GetName().Version ?? new Version(2, 4, 3, 0));
+        _providedService = service;
+        CurrentVersion = NormalizeVersion(typeof(UpdateViewModel).Assembly.GetName().Version ?? new Version(2, 4, 3, 0));
         if (_isSandbox)
         {
             _state = UpdateCheckState.Skipped;
@@ -155,7 +156,10 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
         SetState(UpdateCheckState.Checking);
         try
         {
-            var result = await _service.CheckForUpdatesAsync(CurrentVersion).ConfigureAwait(true);
+            var preference = Localization.Current.Language == AppLanguage.English
+                ? UpdateSourcePreference.GitHubFirst
+                : UpdateSourcePreference.GiteeFirst;
+            var result = await Service.CheckForUpdatesAsync(CurrentVersion, preference).ConfigureAwait(true);
             if (result.Update is not null)
             {
                 _availableUpdate = result.Update;
@@ -208,7 +212,7 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "StarCleaner",
                 "updates");
-            var downloadedPath = await _service.DownloadUpdateAsync(update, updatesDirectory).ConfigureAwait(true);
+            var downloadedPath = await Service.DownloadUpdateAsync(update, updatesDirectory).ConfigureAwait(true);
             if (!UpdateInstaller.StartUpdater(downloadedPath, update.Sha256, out var error))
             {
                 return new UpdateInstallResult(false, error ?? Localization.Get("UpdateLauncherMissing"));
@@ -231,6 +235,8 @@ public sealed class UpdateViewModel : INotifyPropertyChanged
     {
         NotifyUpdateProperties();
     }
+
+    private UpdateService Service => _service ??= _providedService ?? new UpdateService();
 
     private void SetState(UpdateCheckState state)
     {

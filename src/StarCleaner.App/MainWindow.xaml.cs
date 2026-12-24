@@ -167,6 +167,9 @@ public partial class MainWindow : Window
         _initialized = true;
         try
         {
+            // Start the language-preferred update check together with the first
+            // scan so a slow disk scan cannot delay or block version reporting.
+            _ = CheckUpdatesFromUiAsync();
             if (_openLeftoversOnLoad)
             {
                 ShowTab(MainTab.Tools);
@@ -182,8 +185,6 @@ public partial class MainWindow : Window
             {
                 ShowTab(MainTab.Apps);
             }
-
-            _ = CheckUpdatesFromUiAsync();
         }
         catch (Exception ex)
         {

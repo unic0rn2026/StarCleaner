@@ -1353,6 +1353,94 @@ internal static class Program
             AssertEqual(new Version(2, 5, 0, 0), result.Update!.Version);
         }
 
+        // GitHub asset digest is accepted even when the release body omits SHA256.
+        var digestJson = "{\"tag_name\":\"v2.6.0\",\"name\":\"2.6.0\",\"body\":\"release notes\",\"assets\":[{\"name\":\"StarCleaner.exe\",\"browser_download_url\":\"https://github.com/example/StarCleaner/releases/download/v2.6.0/StarCleaner.exe\",\"digest\":\"sha256:" + sha.ToLowerInvariant() + "\"}]}";
+        using (var client = new HttpClient(new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+               {
+                   Content = new StringContent(digestJson, Encoding.UTF8, "application/json"),
+               })))
+        using (var service = new UpdateService(client, "example/StarCleaner", string.Empty))
+        {
+            var result = await service.CheckForUpdatesAsync(new Version(2, 4, 0, 0), UpdateSourcePreference.GitHubFirst);
+            AssertTrue(result.HasUpdate, "GitHub asset digest should be used when release body lacks SHA256.");
+            AssertEqual(sha, result.Update!.Sha256);
+        }
+
+        // Language preference: Chinese users try Gitee first and do not wait for GitHub.
+        var githubHits = 0;
+        var giteeHits = 0;
+        using (var client = new HttpClient(new StubHttpMessageHandler(request =>
+               {
+                   if (request.RequestUri!.Host == "api.github.com")
+                   {
+                       githubHits++;
+                       return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+                   }
+
+                   giteeHits++;
+                   return new HttpResponseMessage(HttpStatusCode.OK)
+                   {
+                       Content = new StringContent(digestJson.Replace("github.com", "gitee.com"), Encoding.UTF8, "application/json"),
+                   };
+               })))
+        using (var service = new UpdateService(client, "example/StarCleaner", "example/StarCleaner"))
+        {
+            var result = await service.CheckForUpdatesAsync(new Version(2, 4, 0, 0), UpdateSourcePreference.GiteeFirst);
+            AssertTrue(result.HasUpdate && result.Update!.Source == "Gitee", "Chinese users should use Gitee as the preferred source.");
+            AssertEqual(0, githubHits);
+            AssertEqual(1, giteeHits);
+        }
+
+        // Gitee-first falls back to GitHub when Gitee is unavailable.
+        githubHits = 0;
+        giteeHits = 0;
+        using (var client = new HttpClient(new StubHttpMessageHandler(request =>
+               {
+                   if (request.RequestUri!.Host == "gitee.com")
+                   {
+                       giteeHits++;
+                       return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+                   }
+
+                   githubHits++;
+                   return new HttpResponseMessage(HttpStatusCode.OK)
+                   {
+                       Content = new StringContent(digestJson, Encoding.UTF8, "application/json"),
+                   };
+               })))
+        using (var service = new UpdateService(client, "example/StarCleaner", "example/StarCleaner"))
+        {
+            var result = await service.CheckForUpdatesAsync(new Version(2, 4, 0, 0), UpdateSourcePreference.GiteeFirst);
+            AssertTrue(result.HasUpdate && result.Update!.Source == "GitHub", "Gitee-first should fall back to GitHub on failure.");
+            AssertEqual(1, giteeHits);
+            AssertEqual(1, githubHits);
+        }
+
+        // English users prefer GitHub; a healthy GitHub response avoids Gitee.
+        githubHits = 0;
+        giteeHits = 0;
+        using (var client = new HttpClient(new StubHttpMessageHandler(request =>
+               {
+                   if (request.RequestUri!.Host == "api.github.com")
+                   {
+                       githubHits++;
+                       return new HttpResponseMessage(HttpStatusCode.OK)
+                       {
+                           Content = new StringContent(digestJson, Encoding.UTF8, "application/json"),
+                       };
+                   }
+
+                   giteeHits++;
+                   return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+               })))
+        using (var service = new UpdateService(client, "example/StarCleaner", "example/StarCleaner"))
+        {
+            var result = await service.CheckForUpdatesAsync(new Version(2, 4, 0, 0), UpdateSourcePreference.GitHubFirst);
+            AssertTrue(result.HasUpdate && result.Update!.Source == "GitHub", "English users should prefer GitHub.");
+            AssertEqual(1, githubHits);
+            AssertEqual(0, giteeHits);
+        }
+
         // Download: matching SHA-256 writes the file and removes temp; mismatching SHA fails.
         var payload = new byte[1024 * 1024 + 16];
         for (var i = 0; i < payload.Length; i++)

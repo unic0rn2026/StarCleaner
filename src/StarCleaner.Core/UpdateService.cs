@@ -25,6 +25,17 @@ public sealed record UpdateCheckResult(
 }
 
 /// <summary>
+/// Controls which release feed is tried first. Chinese users prefer Gitee
+/// (GitHub is often slow or unreachable); English users prefer GitHub. The
+/// other source is always used as a fallback when the preferred one fails.
+/// </summary>
+public enum UpdateSourcePreference
+{
+    GitHubFirst,
+    GiteeFirst,
+}
+
+/// <summary>
 /// Repository locations used by the update checker. Replace these with the
 /// public GitHub and/or Gitee repositories that host StarCleaner releases.
 /// Environment variables STARCLEANER_GITHUB_REPO / STARCLEANER_GITEE_REPO can
@@ -99,47 +110,52 @@ public sealed class UpdateService : IDisposable
 
     public async Task<UpdateCheckResult> CheckForUpdatesAsync(
         Version currentVersion,
+        UpdateSourcePreference preference = UpdateSourcePreference.GitHubFirst,
         CancellationToken cancellationToken = default)
     {
         Compat.ThrowIfNull(currentVersion);
 
         var errors = new List<string>();
-        var candidates = new List<UpdateInfo>();
-        var tasks = new List<Task<bool>>();
-
-        if (!string.IsNullOrWhiteSpace(_githubRepository))
-        {
-            tasks.Add(FetchCandidateAsync(
-                $"https://api.github.com/repos/{_githubRepository}/releases/latest",
-                "GitHub",
-                candidates,
-                errors,
-                cancellationToken));
-        }
-
-        if (!string.IsNullOrWhiteSpace(_giteeRepository))
-        {
-            tasks.Add(FetchCandidateAsync(
-                $"https://gitee.com/api/v5/repos/{_giteeRepository}/releases/latest",
-                "Gitee",
-                candidates,
-                errors,
-                cancellationToken));
-        }
-
-        var fetchResults = await Task.WhenAll(tasks).ConfigureAwait(false);
-        var anySourceSucceeded = fetchResults.Any(succeeded => succeeded);
         var current = NormalizeVersion(currentVersion);
-        var latest = candidates
-            .Where(candidate => candidate is not null)
-            .OrderByDescending(candidate => candidate.Version)
-            .FirstOrDefault();
-        if (latest is not null && latest.Version > current)
+        var sources = preference == UpdateSourcePreference.GiteeFirst
+            ? new[]
+            {
+                (Source: "Gitee", Repository: _giteeRepository, ApiRoot: "https://gitee.com/api/v5/repos"),
+                (Source: "GitHub", Repository: _githubRepository, ApiRoot: "https://api.github.com/repos"),
+            }
+            : new[]
+            {
+                (Source: "GitHub", Repository: _githubRepository, ApiRoot: "https://api.github.com/repos"),
+                (Source: "Gitee", Repository: _giteeRepository, ApiRoot: "https://gitee.com/api/v5/repos"),
+            };
+
+        // Try the language-preferred feed first and return as soon as it answers,
+        // so a slow/unstable GitHub connection cannot delay Chinese users. The
+        // second feed is used when the preferred feed fails (true dual-link).
+        foreach (var source in sources)
         {
-            return new UpdateCheckResult(latest, errors, anySourceSucceeded);
+            if (string.IsNullOrWhiteSpace(source.Repository))
+            {
+                continue;
+            }
+
+            var candidate = await FetchCandidateAsync(
+                    $"{source.ApiRoot}/{source.Repository}/releases/latest",
+                    source.Source,
+                    errors,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            if (candidate is null)
+            {
+                continue;
+            }
+
+            return candidate.Version > current
+                ? new UpdateCheckResult(candidate, errors, true)
+                : new UpdateCheckResult(null, errors, true);
         }
 
-        return new UpdateCheckResult(null, errors, anySourceSucceeded);
+        return new UpdateCheckResult(null, errors, false);
     }
 
     public async Task<string> DownloadUpdateAsync(
@@ -295,17 +311,18 @@ public sealed class UpdateService : IDisposable
         }
     }
 
-    private async Task<bool> FetchCandidateAsync(
+    private async Task<UpdateInfo?> FetchCandidateAsync(
         string apiUrl,
         string source,
-        List<UpdateInfo> candidates,
         List<string> errors,
         CancellationToken cancellationToken)
     {
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(8));
+            // Gitee/GitHub can be slow on some networks; keep the check in the
+            // background with enough headroom to avoid false failures.
+            timeout.CancelAfter(TimeSpan.FromSeconds(15));
             var apiUri = new Uri(apiUrl);
             using var response = await SendWithSafeRedirectsAsync(
                     HttpMethod.Get,
@@ -321,7 +338,7 @@ public sealed class UpdateService : IDisposable
             if (!response.IsSuccessStatusCode)
             {
                 errors.Add($"{source}: HTTP {(int)response.StatusCode}");
-                return false;
+                return null;
             }
 
             var metadata = await ReadBoundedBytesAsync(
@@ -331,30 +348,29 @@ public sealed class UpdateService : IDisposable
                 .ConfigureAwait(false);
             using var document = JsonDocument.Parse(metadata);
             var update = ParseRelease(document.RootElement, source);
-            if (update is not null)
+            if (update is null)
             {
-                if (!IsSha256Hex(update.Sha256))
-                {
-                    errors.Add($"{source}: release is missing SHA256 for StarCleaner.exe");
-                    return false;
-                }
-
-                candidates.Add(update);
-                return true;
+                errors.Add($"{source}: release has no downloadable StarCleaner.exe");
+                return null;
             }
 
-            errors.Add($"{source}: release has no downloadable StarCleaner.exe");
-            return false;
+            if (!IsSha256Hex(update.Sha256))
+            {
+                errors.Add($"{source}: release is missing SHA256 for StarCleaner.exe");
+                return null;
+            }
+
+            return update;
         }
         catch (OperationCanceledException)
         {
             errors.Add($"{source}: timeout");
-            return false;
+            return null;
         }
         catch (Exception ex)
         {
             errors.Add($"{source}: {ex.Message}");
-            return false;
+            return null;
         }
     }
 
@@ -380,6 +396,7 @@ public sealed class UpdateService : IDisposable
         }
 
         string? bestUrl = null;
+        string? bestSha256 = sha256;
         var bestScore = -1;
         long bestSize = 0;
         foreach (var asset in assets.EnumerateArray())
@@ -414,6 +431,7 @@ public sealed class UpdateService : IDisposable
             {
                 bestScore = score;
                 bestUrl = uri.AbsoluteUri;
+                bestSha256 = TryExtractAssetSha256(asset) ?? sha256;
                 bestSize = asset.TryGetProperty("size", out var sizeElement) &&
                            sizeElement.TryGetInt64(out var parsedSize)
                     ? parsedSize
@@ -433,7 +451,7 @@ public sealed class UpdateService : IDisposable
             releaseNotes.Trim(),
             bestUrl,
             source,
-            sha256,
+            bestSha256,
             bestSize);
     }
 
@@ -578,6 +596,29 @@ public sealed class UpdateService : IDisposable
         }
 
         return true;
+    }
+
+    private static string? TryExtractAssetSha256(JsonElement asset)
+    {
+        // GitHub release assets expose digest="sha256:..."; this is specific to
+        // the executable asset and works even when the release body omits the hash.
+        var digest = GetString(asset, "digest");
+        if (!string.IsNullOrWhiteSpace(digest))
+        {
+            var value = digest.Trim();
+            if (value.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+            {
+                value = value.Substring("sha256:".Length).Trim();
+            }
+
+            if (IsSha256Hex(value))
+            {
+                return value.ToUpperInvariant();
+            }
+        }
+
+        var sha256 = GetString(asset, "sha256");
+        return IsSha256Hex(sha256) ? sha256!.Trim().ToUpperInvariant() : null;
     }
 
     private static string? TryExtractSha256(string notes)
