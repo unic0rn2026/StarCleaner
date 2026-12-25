@@ -24,10 +24,13 @@ public partial class MainWindow : Window
     private const uint SwpNoMove = 0x0002;
     private const uint SwpShowWindow = 0x0040;
     private static readonly IntPtr HwndTop = IntPtr.Zero;
+    private static readonly IntPtr HwndTopmost = new IntPtr(-1);
+    private static readonly IntPtr HwndNotTopmost = new IntPtr(-2);
 
     private readonly MainViewModel _viewModel;
     private readonly bool _openLeftoversOnLoad;
     private readonly bool _openAppsOnLoad;
+    private readonly bool _elevatedRestart;
     private readonly DispatcherTimer _toastTimer;
     private DispatcherTimer? _visibilityTimer;
     private HwndSource? _hwndSource;
@@ -44,11 +47,12 @@ public partial class MainWindow : Window
         AppsClean,
     }
 
-    public MainWindow(MainViewModel viewModel, bool openLeftovers = false, bool openApps = false)
+    public MainWindow(MainViewModel viewModel, bool openLeftovers = false, bool openApps = false, bool elevatedRestart = false)
     {
         _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
         _openLeftoversOnLoad = openLeftovers;
         _openAppsOnLoad = openApps;
+        _elevatedRestart = elevatedRestart;
         InitializeComponent();
         DataContext = _viewModel;
         StorageSenseButton.Visibility = WindowsSupport.IsStorageSenseSupported
@@ -144,9 +148,12 @@ public partial class MainWindow : Window
         Marshal.StructureToPtr(info, lParam, fDeleteOld: true);
     }
 
+    private bool StrongStartupActivation =>
+        _elevatedRestart || _openLeftoversOnLoad || _openAppsOnLoad || ElevationService.IsElevated();
+
     private async void Window_Loaded(object sender, RoutedEventArgs e)
     {
-        EnsureWindowVisible();
+        EnsureWindowVisible(StrongStartupActivation);
         ScheduleVisibilityRestore();
         if (_initialized)
         {
@@ -195,10 +202,10 @@ public partial class MainWindow : Window
     protected override void OnContentRendered(EventArgs e)
     {
         base.OnContentRendered(e);
-        EnsureWindowVisible();
+        EnsureWindowVisible(StrongStartupActivation);
     }
 
-    private void EnsureWindowVisible()
+    private void EnsureWindowVisible(bool bringToFront = false)
     {
         if (_userRequestedMinimize)
         {
@@ -216,49 +223,107 @@ public partial class MainWindow : Window
             // A UAC-elevated handoff can be created with SW_SHOWMINNOACTIVE by
             // the shell; restore both the WPF state and the native window.
             ShowWindow(handle, 9); // SW_RESTORE
-            SetWindowPos(
-                handle,
-                HwndTop,
-                0,
-                0,
-                0,
-                0,
-                SwpNoMove | SwpNoSize | SwpShowWindow);
+            if (bringToFront)
+            {
+                ShowWindow(handle, 5); // SW_SHOW
+                SetWindowPos(
+                    handle,
+                    HwndTopmost,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SwpNoMove | SwpNoSize | SwpShowWindow);
+                SetWindowPos(
+                    handle,
+                    HwndNotTopmost,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SwpNoMove | SwpNoSize | SwpShowWindow);
+                BringWindowToTop(handle);
+            }
+            else
+            {
+                SetWindowPos(
+                    handle,
+                    HwndTop,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SwpNoMove | SwpNoSize | SwpShowWindow);
+            }
         }
 
         Activate();
         if (handle != IntPtr.Zero)
         {
             SetForegroundWindow(handle);
+            if (bringToFront)
+            {
+                SwitchToThisWindow(handle, true);
+            }
         }
     }
 
     private void ScheduleVisibilityRestore()
     {
-        if (_visibilityTimer is not null)
+        if (_visibilityTimer is not null || _userRequestedMinimize)
         {
             return;
         }
 
-        // The shell can finish minimizing an elevated process slightly after
-        // Loaded/ContentRendered; re-assert Normal once after the UAC transition settles.
+        // After a UAC handoff the shell can minimize or deactivate the new
+        // process slightly after Loaded/ContentRendered. Re-assert the normal
+        // visible state and top z-order for a short startup settling window.
+        var intervals = StrongStartupActivation
+            ? new[] { 150, 350, 500, 700 }
+            : new[] { 450 };
+        var tickIndex = 0;
         _visibilityTimer = new DispatcherTimer
         {
-            Interval = TimeSpan.FromMilliseconds(450),
+            Interval = TimeSpan.FromMilliseconds(intervals[0]),
         };
         _visibilityTimer.Tick += (_, _) =>
         {
-            _visibilityTimer?.Stop();
-            _visibilityTimer = null;
-            EnsureWindowVisible();
+            if (_userRequestedMinimize)
+            {
+                StopVisibilityTimer();
+                return;
+            }
+
+            EnsureWindowVisible(StrongStartupActivation);
+            tickIndex++;
+            if (tickIndex >= intervals.Length)
+            {
+                StopVisibilityTimer();
+                return;
+            }
+
+            if (_visibilityTimer is not null)
+            {
+                _visibilityTimer.Interval = TimeSpan.FromMilliseconds(intervals[tickIndex]);
+            }
         };
         _visibilityTimer.Start();
     }
 
+    private void StopVisibilityTimer()
+    {
+        if (_visibilityTimer is null)
+        {
+            return;
+        }
+
+        _visibilityTimer.Stop();
+        _visibilityTimer = null;
+    }
+
     private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        _visibilityTimer?.Stop();
-        _visibilityTimer = null;
+        StopVisibilityTimer();
         if (_viewModel.IsCleaning || _viewModel.IsAppsCleaning)
         {
             e.Cancel = true;
@@ -1195,6 +1260,12 @@ public partial class MainWindow : Window
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool BringWindowToTop(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern void SwitchToThisWindow(IntPtr hWnd, bool fAltTab);
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(

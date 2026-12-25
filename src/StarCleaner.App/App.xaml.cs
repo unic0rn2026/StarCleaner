@@ -66,12 +66,13 @@ public partial class App : Application
 
             var historyStore = new HistoryStore(Path.Combine(dataDirectory, "history.json"));
             var viewModel = new MainViewModel(catalogFactory, recycleBin, historyStore, settingsStore, appContext, isSandbox);
-            var window = new MainWindow(viewModel, options.OpenLeftovers, options.OpenApps);
+            var window = new MainWindow(viewModel, options.OpenLeftovers, options.OpenApps, options.ElevatedRestart);
             MainWindow = window;
             window.Show();
         }
         catch (Exception ex)
         {
+            TryLogError("startup-error.log", ex);
             MessageBox.Show(
                 Localization.Format("StartupFailed", ex.Message, StartupOptions.Usage),
                 Localization.Get("AppName"),
@@ -83,11 +84,30 @@ public partial class App : Application
 
     private static void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
+        TryLogError("ui-error.log", e.Exception);
         MessageBox.Show(
             Localization.Format("UiUnexpectedError", e.Exception.Message),
             Localization.Get("AppName"),
             MessageBoxButton.OK,
             MessageBoxImage.Warning);
         e.Handled = true;
+    }
+
+    internal static void TryLogError(string fileName, Exception exception)
+    {
+        try
+        {
+            var directory = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "StarCleaner");
+            Directory.CreateDirectory(directory);
+            File.AppendAllText(
+                Path.Combine(directory, fileName),
+                DateTimeOffset.Now.ToString("O") + Environment.NewLine + exception + Environment.NewLine + Environment.NewLine);
+        }
+        catch
+        {
+            // Error logging is best effort only; never mask the original error dialog.
+        }
     }
 }

@@ -64,7 +64,8 @@ internal static class ElevationService
             {
                 var argument = arguments[index];
                 if (argument.Equals("--open-leftovers", StringComparison.OrdinalIgnoreCase) ||
-                    argument.Equals("--open-apps", StringComparison.OrdinalIgnoreCase))
+                    argument.Equals("--open-apps", StringComparison.OrdinalIgnoreCase) ||
+                    argument.Equals("--elevated-restart", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
@@ -77,8 +78,16 @@ internal static class ElevationService
                 forwarded.Add(openPageArgument);
             }
 
+            forwarded.Add("--elevated-restart");
             startInfo.Arguments = string.Join(" ", forwarded.Select(QuoteArgument));
-            Process.Start(startInfo);
+            var elevatedProcess = Process.Start(startInfo);
+            if (elevatedProcess != null)
+            {
+                // Let the new elevated process take foreground after the UAC
+                // transition instead of staying behind/minimized.
+                AllowSetForegroundWindow(elevatedProcess.Id);
+            }
+
             return true;
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorCancelled)
@@ -92,6 +101,9 @@ internal static class ElevationService
             return false;
         }
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(int processId);
 
     private static string QuoteArgument(string argument)
     {

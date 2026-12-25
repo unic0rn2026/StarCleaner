@@ -10,9 +10,9 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("StarCleaner")]
 [assembly: AssemblyProduct("StarCleaner")]
-[assembly: AssemblyVersion("2.4.8.0")]
-[assembly: AssemblyFileVersion("2.4.8.0")]
-[assembly: AssemblyInformationalVersion("2.4.8")]
+[assembly: AssemblyVersion("2.4.10.0")]
+[assembly: AssemblyFileVersion("2.4.10.0")]
+[assembly: AssemblyInformationalVersion("2.4.10")]
 
 namespace StarCleaner.Launcher
 {
@@ -102,15 +102,22 @@ namespace StarCleaner.Launcher
                     throw new InvalidOperationException("Unable to prepare the application runtime directory.", lastError);
                 }
 
-                // Host the inner WPF application in a separate AppDomain inside
-                // this process instead of spawning a second process. This avoids
-                // a second process-creation/AV scan on every start while keeping
-                // the launcher and inner assemblies isolated.
-                Environment.SetEnvironmentVariable(
-                    "STARCLEANER_LAUNCHER_PATH",
-                    Assembly.GetExecutingAssembly().Location,
-                    EnvironmentVariableTarget.Process);
-                return RunInnerApplication(readyAppDirectory, readyAppPath, args);
+                // Keep the inner WPF application in its own process. WPF resource
+                // loading relies on the real entry assembly; hosting the byte-loaded
+                // assembly in-process caused NotImplementedException/NullReferenceException
+                // on some .NET Framework installations.
+                var startInfo = new ProcessStartInfo
+                {
+                    FileName = readyAppPath,
+                    WorkingDirectory = readyAppDirectory,
+                    UseShellExecute = false,
+                    WindowStyle = ProcessWindowStyle.Normal,
+                    Arguments = BuildArguments(args),
+                };
+                startInfo.EnvironmentVariables["STARCLEANER_LAUNCHER_PATH"] =
+                    Assembly.GetExecutingAssembly().Location;
+                Process.Start(startInfo);
+                return 0;
             }
             catch (Exception ex)
             {
@@ -655,83 +662,6 @@ namespace StarCleaner.Launcher
             }
 
             return false;
-        }
-
-        private static string _runtimeDirectory;
-        private static bool _runtimeResolverInstalled;
-
-        private static Assembly ResolveRuntimeAssembly(object sender, ResolveEventArgs eventArgs)
-        {
-            try
-            {
-                var assemblyName = new AssemblyName(eventArgs.Name).Name;
-                var path = Path.Combine(_runtimeDirectory, assemblyName + ".dll");
-                if (File.Exists(path))
-                {
-                    return Assembly.Load(File.ReadAllBytes(path));
-                }
-            }
-            catch
-            {
-                // Fall back to the default probing rules.
-            }
-
-            return null;
-        }
-
-        private static int RunInnerApplication(string appDirectory, string appPath, string[] args)
-        {
-            var previousDirectory = Environment.CurrentDirectory;
-            try
-            {
-                Environment.CurrentDirectory = appDirectory;
-                _runtimeDirectory = appDirectory;
-                if (!_runtimeResolverInstalled)
-                {
-                    AppDomain.CurrentDomain.AssemblyResolve += ResolveRuntimeAssembly;
-                    _runtimeResolverInstalled = true;
-                }
-
-                // Load from bytes instead of AppDomain.ExecuteAssembly/LoadFrom.
-                // ExecuteAssembly treats some local Unicode/Desktop paths as remote
-                // and throws FileLoadException on .NET Framework unless
-                // loadFromRemoteSources is enabled in a separate config file.
-                // The files were already verified against the embedded payload hash.
-                var runtimeAssembly = Assembly.Load(File.ReadAllBytes(appPath));
-                var entryPoint = runtimeAssembly.EntryPoint;
-                if (entryPoint == null)
-                {
-                    throw new InvalidOperationException("Embedded application entry point is missing.");
-                }
-
-                try
-                {
-                    var parameters = entryPoint.GetParameters();
-                    var invokeArgs = parameters.Length == 0 ? null : new object[] { args ?? new string[0] };
-                    var result = entryPoint.Invoke(null, invokeArgs);
-                    return result is int ? (int)result : 0;
-                }
-                catch (TargetInvocationException ex)
-                {
-                    if (ex.InnerException != null)
-                    {
-                        throw ex.InnerException;
-                    }
-
-                    throw;
-                }
-            }
-            finally
-            {
-                try
-                {
-                    Environment.CurrentDirectory = previousDirectory;
-                }
-                catch
-                {
-                    // The process is usually exiting; restoring cwd is best effort.
-                }
-            }
         }
 
         private static string BuildArguments(string[] args)
