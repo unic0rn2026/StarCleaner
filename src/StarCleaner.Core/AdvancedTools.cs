@@ -22,6 +22,11 @@ public enum ResidualKind
     StartupRegistryTargetMissing,
     ScheduledTaskTargetMissing,
     ShortcutTargetMissing,
+    EmptyFolder,
+    ServiceImageMissing,
+    RegistryAppPathMissing,
+    RegistryRegisteredApplicationMissing,
+    UsageTrace,
 }
 
 public sealed record UninstallEntry(
@@ -45,6 +50,12 @@ public enum ResidualActionKind
     DeleteScheduledTask,
     DeleteShortcut,
     DeleteLeftoverDirectory,
+    DeleteEmptyDirectory,
+    DeleteService,
+    DeleteRegistryKey,
+    DeleteRegistryValue,
+    ClearUsageTraceDirectory,
+    ClearUsageTraceRegistryKey,
 }
 
 /// <summary>
@@ -59,7 +70,8 @@ public sealed record ResidualAction(
     string? ValueName = null,
     string? TaskName = null,
     string? TaskFile = null,
-    string? Path = null);
+    string? Path = null,
+    string? ServiceName = null);
 
 public sealed record ResidualItem(
     ResidualKind Kind,
@@ -82,6 +94,30 @@ public sealed record StartupRegistryEntry(
 public sealed record ScheduledTaskAction(string Command, string Arguments);
 
 public sealed record ScheduledTaskEntry(string TaskName, string TaskFile, IReadOnlyList<ScheduledTaskAction> Actions);
+
+public sealed record ServiceEntry(
+    string ServiceName,
+    string ImagePath,
+    string RegistryPath,
+    string? ExecutablePath = null,
+    string? DisplayName = null);
+
+public sealed record AppPathEntry(
+    string Name,
+    string TargetPath,
+    RegistryHive Hive,
+    RegistryView View,
+    string KeyPath,
+    string RegistryPath);
+
+public sealed record RegisteredApplicationEntry(
+    string Name,
+    string CapabilitiesPath,
+    RegistryHive Hive,
+    RegistryView View,
+    string KeyPath,
+    string RegistryPath,
+    bool CapabilitiesKeyExists);
 
 public sealed record ShortcutEntry(string ShortcutPath, string TargetPath);
 
@@ -390,7 +426,13 @@ public static class ResidualScanner
         "^(?:\"(?<quoted>[^\"]+)\")|^(?<path>.+?\\.(?:exe|com|bat|cmd|scr|cpl))(?=\\s|$)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    public static IReadOnlyList<ResidualItem> ScanAll()
+    private static readonly Regex ServiceExecutablePattern = new(
+        "^(?<path>.+?\\.(?:exe|com|bat|cmd|scr|cpl|sys))(?=\\s|$)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    public static IReadOnlyList<ResidualItem> ScanAll() => ScanAll(GetDefaultEmptyFolderRoots());
+
+    public static IReadOnlyList<ResidualItem> ScanAll(IEnumerable<string> emptyFolderRoots)
     {
         try
         {
@@ -399,7 +441,22 @@ public static class ResidualScanner
             var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
             var tasks = ScheduledTaskReader.ReadAll(Path.Combine(windows, "System32", "Tasks"));
             var shortcuts = ShortcutScanner.ReadAll(GetShortcutRoots());
-            return Find(uninstallEntries, startupEntries, tasks, shortcuts, File.Exists, Directory.Exists);
+            var services = ServiceRegistryReader.ReadAll();
+            var results = Find(uninstallEntries, startupEntries, tasks, shortcuts, services, File.Exists, Directory.Exists);
+            var extras = new List<ResidualItem>();
+            extras.AddRange(RegistryJunkReader.ReadAll());
+            extras.AddRange(UsageTraceReader.ScanAll());
+            if (emptyFolderRoots is not null)
+            {
+                extras.AddRange(ScanEmptyFolders(emptyFolderRoots));
+            }
+
+            return results
+                .Concat(extras)
+                .OrderBy(item => (int)item.Kind)
+                .ThenBy(item => item.DisplayName, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(item => item.Source, StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
         catch
         {
@@ -415,12 +472,30 @@ public static class ResidualScanner
         IEnumerable<ScheduledTaskEntry> scheduledTasks,
         IEnumerable<ShortcutEntry> shortcuts,
         Func<string, bool> fileExists,
+        Func<string, bool> directoryExists) =>
+        Find(
+            uninstallEntries,
+            startupEntries,
+            scheduledTasks,
+            shortcuts,
+            Array.Empty<ServiceEntry>(),
+            fileExists,
+            directoryExists);
+
+    public static IReadOnlyList<ResidualItem> Find(
+        IEnumerable<UninstallEntry> uninstallEntries,
+        IEnumerable<StartupRegistryEntry> startupEntries,
+        IEnumerable<ScheduledTaskEntry> scheduledTasks,
+        IEnumerable<ShortcutEntry> shortcuts,
+        IEnumerable<ServiceEntry> services,
+        Func<string, bool> fileExists,
         Func<string, bool> directoryExists)
     {
         Compat.ThrowIfNull(uninstallEntries);
         Compat.ThrowIfNull(startupEntries);
         Compat.ThrowIfNull(scheduledTasks);
         Compat.ThrowIfNull(shortcuts);
+        Compat.ThrowIfNull(services);
         Compat.ThrowIfNull(fileExists);
         Compat.ThrowIfNull(directoryExists);
 
@@ -600,6 +675,41 @@ public static class ResidualScanner
                     Path: shortcut.ShortcutPath)));
         }
 
+        foreach (var service in services)
+        {
+            if (service is null ||
+                string.IsNullOrWhiteSpace(service.ServiceName) ||
+                string.IsNullOrWhiteSpace(service.ImagePath))
+            {
+                continue;
+            }
+
+            var executable = service.ExecutablePath ?? TryExtractServiceExecutablePath(service.ImagePath);
+            if (executable is null || Exists(fileExists, executable))
+            {
+                continue;
+            }
+
+            var display = service.DisplayName?.Trim();
+            if (string.IsNullOrWhiteSpace(display) || display.StartsWith("@", StringComparison.Ordinal))
+            {
+                display = service.ServiceName.Trim();
+            }
+
+            var parent = Path.GetDirectoryName(executable);
+            var openPath = parent is not null && Exists(directoryExists, parent) ? parent : null;
+            Add(new ResidualItem(
+                ResidualKind.ServiceImageMissing,
+                display,
+                service.ImagePath.Trim(),
+                executable,
+                service.RegistryPath,
+                openPath,
+                new ResidualAction(
+                    ResidualActionKind.DeleteService,
+                    ServiceName: service.ServiceName.Trim())));
+        }
+
         return results
             .OrderBy(item => (int)item.Kind)
             .ThenBy(item => item.DisplayName, StringComparer.OrdinalIgnoreCase)
@@ -671,6 +781,329 @@ public static class ResidualScanner
         }
     }
 
+    public static string? TryExtractServiceExecutablePath(string? imagePath)
+    {
+        if (string.IsNullOrWhiteSpace(imagePath))
+        {
+            return null;
+        }
+
+        var text = imagePath.Trim();
+        if (text.StartsWith("\\??\\", StringComparison.Ordinal))
+        {
+            text = text.Substring(4);
+        }
+
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        if (!string.IsNullOrWhiteSpace(windows))
+        {
+            if (text.StartsWith("\\SystemRoot\\", StringComparison.OrdinalIgnoreCase))
+            {
+                text = Path.Combine(windows, text.Substring("\\SystemRoot\\".Length));
+            }
+            else if (text.StartsWith("System32\\", StringComparison.OrdinalIgnoreCase))
+            {
+                text = Path.Combine(windows, text);
+            }
+        }
+
+        string token;
+        if (text.StartsWith("\""))
+        {
+            var end = text.IndexOf('"', 1);
+            if (end <= 1)
+            {
+                return null;
+            }
+
+            token = text.Substring(1, end - 1);
+        }
+        else
+        {
+            var match = ServiceExecutablePattern.Match(text);
+            if (match.Success)
+            {
+                token = match.Groups["path"].Value;
+            }
+            else
+            {
+                var space = text.IndexOfAny(new[] { ' ', '\t' });
+                token = space > 0 ? text.Substring(0, space) : text;
+            }
+        }
+
+        token = token.Trim().Trim('"');
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return null;
+        }
+
+        string expanded;
+        try
+        {
+            expanded = Environment.ExpandEnvironmentVariables(token);
+        }
+        catch
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(expanded) ||
+            expanded.Contains('%') ||
+            !Compat.IsPathFullyQualified(expanded) ||
+            !PathSafety.IsLocalDrivePath(expanded))
+        {
+            return null;
+        }
+
+        try
+        {
+            return Path.GetFullPath(expanded);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static IReadOnlyList<ResidualItem> FindRegistryJunk(
+        IEnumerable<AppPathEntry> appPaths,
+        IEnumerable<RegisteredApplicationEntry> registeredApplications,
+        Func<string, bool> fileExists)
+    {
+        Compat.ThrowIfNull(appPaths);
+        Compat.ThrowIfNull(registeredApplications);
+        Compat.ThrowIfNull(fileExists);
+
+        var results = new List<ResidualItem>();
+        foreach (var entry in appPaths)
+        {
+            if (entry is null ||
+                string.IsNullOrWhiteSpace(entry.Name) ||
+                string.IsNullOrWhiteSpace(entry.TargetPath) ||
+                string.IsNullOrWhiteSpace(entry.KeyPath) ||
+                fileExists(entry.TargetPath))
+            {
+                continue;
+            }
+
+            var parent = Path.GetDirectoryName(entry.TargetPath);
+            results.Add(new ResidualItem(
+                ResidualKind.RegistryAppPathMissing,
+                entry.Name.Trim(),
+                entry.TargetPath,
+                entry.TargetPath,
+                entry.RegistryPath,
+                parent is not null && Directory.Exists(parent) ? parent : null,
+                new ResidualAction(
+                    ResidualActionKind.DeleteRegistryKey,
+                    Hive: entry.Hive,
+                    View: entry.View,
+                    RegistryKeyPath: entry.KeyPath)));
+        }
+
+        foreach (var entry in registeredApplications)
+        {
+            if (entry is null ||
+                entry.CapabilitiesKeyExists ||
+                string.IsNullOrWhiteSpace(entry.Name) ||
+                string.IsNullOrWhiteSpace(entry.KeyPath))
+            {
+                continue;
+            }
+
+            results.Add(new ResidualItem(
+                ResidualKind.RegistryRegisteredApplicationMissing,
+                entry.Name.Trim(),
+                entry.CapabilitiesPath,
+                entry.CapabilitiesPath,
+                entry.RegistryPath,
+                null,
+                new ResidualAction(
+                    ResidualActionKind.DeleteRegistryValue,
+                    Hive: entry.Hive,
+                    View: entry.View,
+                    RegistryKeyPath: entry.KeyPath,
+                    ValueName: entry.Name.Trim())));
+        }
+
+        return results;
+    }
+
+    public static IReadOnlyList<ResidualItem> ScanEmptyFolders(IEnumerable<string> roots, int maxResults = 200)
+    {
+        Compat.ThrowIfNull(roots);
+        var limit = Math.Max(0, maxResults);
+        var results = new List<ResidualItem>();
+        if (limit == 0)
+        {
+            return results;
+        }
+
+        var seenRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rawRoot in roots)
+        {
+            if (string.IsNullOrWhiteSpace(rawRoot))
+            {
+                continue;
+            }
+
+            string root;
+            try
+            {
+                root = PathNormalizer.Normalize(rawRoot);
+                if (!Directory.Exists(root) ||
+                    (File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0 ||
+                    !seenRoots.Add(root))
+                {
+                    continue;
+                }
+            }
+            catch
+            {
+                continue;
+            }
+
+            WalkEmptyTree(root, isRoot: true, results, limit);
+            if (results.Count >= limit)
+            {
+                break;
+            }
+        }
+
+        return results
+            .OrderBy(item => item.Location, StringComparer.OrdinalIgnoreCase)
+            .Take(limit)
+            .ToList();
+    }
+
+    public static IReadOnlyList<string> GetDefaultEmptyFolderRoots()
+    {
+        var candidates = new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"),
+            Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
+            Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),
+            Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),
+        };
+        return candidates.Where(path => !string.IsNullOrWhiteSpace(path)).ToList();
+    }
+
+    private static bool WalkEmptyTree(string directory, bool isRoot, List<ResidualItem> results, int limit)
+    {
+        if (results.Count >= limit)
+        {
+            return false;
+        }
+
+        try
+        {
+            var attributes = File.GetAttributes(directory);
+            if ((attributes & FileAttributes.Directory) == 0 ||
+                (attributes & FileAttributes.ReparsePoint) != 0 ||
+                (!isRoot && (attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0))
+            {
+                return false;
+            }
+        }
+        catch
+        {
+            return false;
+        }
+
+        FileSystemInfo[] entries;
+        try
+        {
+            entries = new DirectoryInfo(directory).GetFileSystemInfos();
+        }
+        catch
+        {
+            return false;
+        }
+
+        var emptyChildren = new List<string>();
+        var hasContent = false;
+        foreach (var entry in entries)
+        {
+            FileAttributes entryAttributes;
+            try
+            {
+                entryAttributes = entry.Attributes;
+            }
+            catch
+            {
+                hasContent = true;
+                continue;
+            }
+
+            if ((entryAttributes & FileAttributes.ReparsePoint) != 0)
+            {
+                hasContent = true;
+                continue;
+            }
+
+            if ((entryAttributes & FileAttributes.Directory) != 0)
+            {
+                if (WalkEmptyTree(entry.FullName, isRoot: false, results, limit))
+                {
+                    emptyChildren.Add(entry.FullName);
+                }
+                else
+                {
+                    hasContent = true;
+                }
+
+                continue;
+            }
+
+            hasContent = true;
+        }
+
+        if (!hasContent && !isRoot)
+        {
+            // Collapse a completely empty subtree into its top-most folder;
+            // the caller reports it only when its parent has other content.
+            return true;
+        }
+
+        foreach (var child in emptyChildren)
+        {
+            if (results.Count >= limit)
+            {
+                break;
+            }
+
+            string normalized;
+            try
+            {
+                normalized = PathNormalizer.Normalize(child);
+            }
+            catch
+            {
+                continue;
+            }
+
+            var name = Path.GetFileName(normalized.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                continue;
+            }
+
+            results.Add(new ResidualItem(
+                ResidualKind.EmptyFolder,
+                name,
+                Path.GetDirectoryName(normalized) ?? string.Empty,
+                normalized,
+                normalized,
+                normalized,
+                new ResidualAction(ResidualActionKind.DeleteEmptyDirectory, Path: normalized)));
+        }
+
+        return false;
+    }
+
     public static IReadOnlyList<string> GetShortcutRoots()
     {
         var roots = new List<string>();
@@ -692,9 +1125,15 @@ public static class ResidualScanner
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         if (!string.IsNullOrWhiteSpace(appData))
         {
+            var quickLaunch = Path.Combine(appData, "Microsoft", "Internet Explorer", "Quick Launch");
+            if (Directory.Exists(quickLaunch))
+            {
+                roots.Add(quickLaunch);
+            }
+
             foreach (var pinnedFolder in new[] { "TaskBar", "StartMenu" })
             {
-                var path = Path.Combine(appData, "Microsoft", "Internet Explorer", "Quick Launch", "User Pinned", pinnedFolder);
+                var path = Path.Combine(quickLaunch, "User Pinned", pinnedFolder);
                 if (Directory.Exists(path))
                 {
                     roots.Add(path);
@@ -956,6 +1395,308 @@ public static class ScheduledTaskReader
     }
 }
 
+/// <summary>Reads Windows service registrations from CurrentControlSet (read-only).</summary>
+public static class ServiceRegistryReader
+{
+    private const string ServicesRegistryPath = @"SYSTEM\CurrentControlSet\Services";
+
+    public static IReadOnlyList<ServiceEntry> ReadAll()
+    {
+        var results = new List<ServiceEntry>();
+        try
+        {
+            var view = Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Default;
+            using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+            using var servicesKey = baseKey.OpenSubKey(ServicesRegistryPath, writable: false);
+            if (servicesKey is null)
+            {
+                return results;
+            }
+
+            foreach (var serviceName in servicesKey.GetSubKeyNames())
+            {
+                try
+                {
+                    using var serviceKey = servicesKey.OpenSubKey(serviceName, writable: false);
+                    if (serviceKey is null)
+                    {
+                        continue;
+                    }
+
+                    var imagePath = serviceKey.GetValue("ImagePath") as string;
+                    if (string.IsNullOrWhiteSpace(imagePath))
+                    {
+                        continue;
+                    }
+
+                    var displayName = serviceKey.GetValue("DisplayName") as string;
+                    var executable = ResidualScanner.TryExtractServiceExecutablePath(imagePath);
+                    results.Add(new ServiceEntry(
+                        serviceName,
+                        imagePath,
+                        @"HKLM\" + ServicesRegistryPath + @"\" + serviceName,
+                        executable,
+                        displayName));
+                }
+                catch
+                {
+                    // Inaccessible individual service keys are ignored.
+                }
+            }
+        }
+        catch
+        {
+            // Registry access is best effort; other residual checks still run.
+        }
+
+        return results
+            .OrderBy(entry => entry.ServiceName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+}
+
+/// <summary>Reads orphaned App Paths and RegisteredApplications registry entries.</summary>
+public static class RegistryJunkReader
+{
+    private const string AppPathsPath = @"Software\Microsoft\Windows\CurrentVersion\App Paths";
+    private const string RegisteredApplicationsPath = @"Software\RegisteredApplications";
+
+    public static IReadOnlyList<ResidualItem> ReadAll()
+    {
+        var appPaths = new List<AppPathEntry>();
+        var registeredApplications = new List<RegisteredApplicationEntry>();
+        try
+        {
+            ReadHive(RegistryHive.CurrentUser, RegistryView.Default, appPaths, registeredApplications);
+            if (Environment.Is64BitOperatingSystem)
+            {
+                ReadHive(RegistryHive.LocalMachine, RegistryView.Registry64, appPaths, registeredApplications);
+                ReadHive(RegistryHive.LocalMachine, RegistryView.Registry32, appPaths, registeredApplications);
+            }
+            else
+            {
+                ReadHive(RegistryHive.LocalMachine, RegistryView.Default, appPaths, registeredApplications);
+            }
+        }
+        catch
+        {
+            // Registry scanning is best effort.
+        }
+
+        return ResidualScanner.FindRegistryJunk(appPaths, registeredApplications, File.Exists);
+    }
+
+    private static void ReadHive(
+        RegistryHive hive,
+        RegistryView view,
+        List<AppPathEntry> appPaths,
+        List<RegisteredApplicationEntry> registeredApplications)
+    {
+        using var baseKey = RegistryKey.OpenBaseKey(hive, view);
+        try
+        {
+            using var appPathsKey = baseKey.OpenSubKey(AppPathsPath, writable: false);
+            if (appPathsKey is not null)
+            {
+                foreach (var name in appPathsKey.GetSubKeyNames())
+                {
+                    try
+                    {
+                        using var subKey = appPathsKey.OpenSubKey(name, writable: false);
+                        if (subKey is null)
+                        {
+                            continue;
+                        }
+
+                        var value = subKey.GetValue(string.Empty) as string;
+                        var target = ResidualScanner.TryExtractServiceExecutablePath(value);
+                        if (string.IsNullOrWhiteSpace(target))
+                        {
+                            continue;
+                        }
+
+                        var keyPath = AppPathsPath + "\\" + name;
+                        appPaths.Add(new AppPathEntry(
+                            name,
+                            target,
+                            hive,
+                            view,
+                            keyPath,
+                            hive + "\\" + keyPath));
+                    }
+                    catch
+                    {
+                        // Ignore malformed individual App Paths keys.
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Ignore inaccessible App Paths roots.
+        }
+
+        try
+        {
+            using var appsKey = baseKey.OpenSubKey(RegisteredApplicationsPath, writable: false);
+            if (appsKey is not null)
+            {
+                foreach (var valueName in appsKey.GetValueNames())
+                {
+                    try
+                    {
+                        var data = appsKey.GetValue(valueName) as string;
+                        if (string.IsNullOrWhiteSpace(data) || data.TrimStart().StartsWith("@", StringComparison.Ordinal))
+                        {
+                            continue;
+                        }
+
+                        var capabilitiesPath = data.Trim().TrimStart('\\');
+                        if (string.IsNullOrWhiteSpace(capabilitiesPath))
+                        {
+                            continue;
+                        }
+
+                        bool exists;
+                        try
+                        {
+                            using var capabilityKey = baseKey.OpenSubKey(capabilitiesPath, writable: false);
+                            exists = capabilityKey is not null;
+                        }
+                        catch
+                        {
+                            // An unreadable capabilities key must not be reported as missing.
+                            exists = true;
+                        }
+
+                        registeredApplications.Add(new RegisteredApplicationEntry(
+                            valueName,
+                            capabilitiesPath,
+                            hive,
+                            view,
+                            RegisteredApplicationsPath,
+                            hive + "\\" + RegisteredApplicationsPath + "\\" + valueName,
+                            exists));
+                    }
+                    catch
+                    {
+                        // Ignore malformed individual registered application values.
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Ignore inaccessible RegisteredApplications keys.
+        }
+    }
+}
+
+/// <summary>Reports common Windows usage traces (recent items, jump lists, Explorer MRU).</summary>
+public static class UsageTraceReader
+{
+    public static IReadOnlyList<ResidualItem> ScanAll()
+    {
+        var results = new List<ResidualItem>();
+        try
+        {
+            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            var recent = Path.Combine(appData, "Microsoft", "Windows", "Recent");
+            AddDirectoryTrace(results, recent, "ResidualUsageTrace_Recent");
+            AddDirectoryTrace(results, Path.Combine(recent, "AutomaticDestinations"), "ResidualUsageTrace_JumpLists");
+            AddDirectoryTrace(results, Path.Combine(recent, "CustomDestinations"), "ResidualUsageTrace_CustomJumpLists");
+
+            AddRegistryTrace(results, @"Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs", "ResidualUsageTrace_RecentDocs");
+            AddRegistryTrace(results, @"Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU", "ResidualUsageTrace_RunDialog");
+            AddRegistryTrace(results, @"Software\Microsoft\Windows\CurrentVersion\Explorer\TypedPaths", "ResidualUsageTrace_TypedPaths");
+        }
+        catch
+        {
+            // Usage trace scanning is best effort and never blocks residual checks.
+        }
+
+        return results;
+    }
+
+    private static void AddDirectoryTrace(List<ResidualItem> results, string directory, string displayKey)
+    {
+        if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+        {
+            return;
+        }
+
+        try
+        {
+            if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+            {
+                return;
+            }
+
+            var entries = new DirectoryInfo(directory).GetFileSystemInfos();
+            var hasFile = entries.Any(entry =>
+                (entry.Attributes & FileAttributes.Directory) == 0 &&
+                (entry.Attributes & FileAttributes.ReparsePoint) == 0);
+            if (!hasFile)
+            {
+                return;
+            }
+
+            results.Add(new ResidualItem(
+                ResidualKind.UsageTrace,
+                Localization.Get(displayKey),
+                string.Empty,
+                directory,
+                directory,
+                directory,
+                new ResidualAction(ResidualActionKind.ClearUsageTraceDirectory, Path: directory)));
+        }
+        catch
+        {
+            // Inaccessible trace locations are skipped.
+        }
+    }
+
+    private static void AddRegistryTrace(List<ResidualItem> results, string keyPath, string displayKey)
+    {
+        try
+        {
+            using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Default);
+            using var key = baseKey.OpenSubKey(keyPath, writable: false);
+            if (key is null)
+            {
+                return;
+            }
+
+            var meaningful = key.GetValueNames().Any(name =>
+                                 !name.Equals("MRUList", StringComparison.OrdinalIgnoreCase) &&
+                                 !name.Equals("MRUListEx", StringComparison.OrdinalIgnoreCase)) ||
+                             key.GetSubKeyNames().Length > 0;
+            if (!meaningful)
+            {
+                return;
+            }
+
+            var registryPath = @"HKCU\" + keyPath;
+            results.Add(new ResidualItem(
+                ResidualKind.UsageTrace,
+                Localization.Get(displayKey),
+                string.Empty,
+                registryPath,
+                registryPath,
+                null,
+                new ResidualAction(
+                    ResidualActionKind.ClearUsageTraceRegistryKey,
+                    Hive: RegistryHive.CurrentUser,
+                    View: RegistryView.Default,
+                    RegistryKeyPath: keyPath)));
+        }
+        catch
+        {
+            // Individual MRU keys are best effort.
+        }
+    }
+}
+
 /// <summary>Finds .lnk shortcuts under the given roots and reads their stored target paths.</summary>
 public static class ShortcutScanner
 {
@@ -1203,6 +1944,15 @@ public static class UninstallRegistryReader
 public static class ResidualDisposer
 {
     private const string UninstallRegistryPrefix = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\";
+    private const string AppPathsRegistryPrefix = @"Software\Microsoft\Windows\CurrentVersion\App Paths\";
+    private const string RegisteredApplicationsKey = @"Software\RegisteredApplications";
+
+    private static readonly string[] UsageTraceRegistryKeys =
+    {
+        @"Software\Microsoft\Windows\CurrentVersion\Explorer\RecentDocs",
+        @"Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU",
+        @"Software\Microsoft\Windows\CurrentVersion\Explorer\TypedPaths",
+    };
 
     private static readonly string[] StartupRegistryKeys =
     {
@@ -1213,7 +1963,8 @@ public static class ResidualDisposer
     public static ResidualDisposeResult Dispose(
         IEnumerable<ResidualItem> items,
         IEnumerable<string>? shortcutRoots = null,
-        string? tasksRoot = null)
+        string? tasksRoot = null,
+        IEnumerable<string>? emptyFolderRoots = null)
     {
         Compat.ThrowIfNull(items);
 
@@ -1225,6 +1976,9 @@ public static class ResidualDisposer
             "System32",
             "Tasks");
         var taskDirectory = tasksRoot ?? defaultTasksRoot;
+        var emptyRoots = (emptyFolderRoots ?? ResidualScanner.GetDefaultEmptyFolderRoots())
+            .Where(root => !string.IsNullOrWhiteSpace(root))
+            .ToList();
 
         var succeeded = 0;
         var skipped = 0;
@@ -1239,7 +1993,7 @@ public static class ResidualDisposer
                 continue;
             }
 
-            var outcome = Execute(item.Action, roots, taskDirectory, out var error);
+            var outcome = Execute(item.Action, roots, taskDirectory, emptyRoots, out var error);
             if (outcome == ResidualDisposeOutcome.Succeeded)
             {
                 succeeded++;
@@ -1270,6 +2024,7 @@ public static class ResidualDisposer
         ResidualAction action,
         IReadOnlyList<string> shortcutRoots,
         string tasksRoot,
+        IReadOnlyList<string> emptyFolderRoots,
         out string? error)
     {
         error = null;
@@ -1282,6 +2037,12 @@ public static class ResidualDisposer
                 ResidualActionKind.DeleteScheduledTask => DeleteScheduledTask(action, tasksRoot),
                 ResidualActionKind.DeleteShortcut => DeleteShortcut(action, shortcutRoots),
                 ResidualActionKind.DeleteLeftoverDirectory => DeleteLeftoverDirectory(action),
+                ResidualActionKind.DeleteEmptyDirectory => DeleteEmptyDirectory(action, emptyFolderRoots),
+                ResidualActionKind.DeleteService => DeleteServiceRegistration(action),
+                ResidualActionKind.DeleteRegistryKey => DeleteRegistryKey(action),
+                ResidualActionKind.DeleteRegistryValue => DeleteRegistryValue(action),
+                ResidualActionKind.ClearUsageTraceDirectory => ClearUsageTraceDirectory(action),
+                ResidualActionKind.ClearUsageTraceRegistryKey => ClearUsageTraceRegistryKey(action),
                 _ => ResidualDisposeOutcome.Failed,
             };
         }
@@ -1377,6 +2138,204 @@ public static class ResidualDisposer
 
         key.DeleteValue(actualName, throwOnMissingValue: false);
         return ResidualDisposeOutcome.Succeeded;
+    }
+
+    private static ResidualDisposeOutcome DeleteRegistryKey(ResidualAction action)
+    {
+        if (action.Hive is null || action.View is null || string.IsNullOrWhiteSpace(action.RegistryKeyPath))
+        {
+            return ResidualDisposeOutcome.Failed;
+        }
+
+        var keyPath = action.RegistryKeyPath.Trim();
+        if (!keyPath.StartsWith(AppPathsRegistryPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return ResidualDisposeOutcome.Failed;
+        }
+
+        var subKeyName = keyPath.Substring(AppPathsRegistryPrefix.Length).Trim('\\');
+        if (string.IsNullOrWhiteSpace(subKeyName) ||
+            subKeyName.Contains("\\") ||
+            subKeyName.Contains("/") ||
+            subKeyName is "." or "..")
+        {
+            return ResidualDisposeOutcome.Failed;
+        }
+
+        using var baseKey = RegistryKey.OpenBaseKey(action.Hive.Value, action.View.Value);
+        using var parent = baseKey.OpenSubKey(AppPathsRegistryPrefix.TrimEnd('\\'), writable: true);
+        if (parent is null)
+        {
+            return ResidualDisposeOutcome.Succeeded;
+        }
+
+        var actualName = parent.GetSubKeyNames()
+            .FirstOrDefault(name => name.Equals(subKeyName, StringComparison.OrdinalIgnoreCase));
+        if (actualName is null)
+        {
+            return ResidualDisposeOutcome.Succeeded;
+        }
+
+        using (var key = parent.OpenSubKey(actualName, writable: false))
+        {
+            var value = key?.GetValue(string.Empty) as string;
+            var target = ResidualScanner.TryExtractServiceExecutablePath(value);
+            if (target is null || File.Exists(target))
+            {
+                return ResidualDisposeOutcome.Skipped;
+            }
+        }
+
+        parent.DeleteSubKeyTree(actualName, throwOnMissingSubKey: false);
+        return ResidualDisposeOutcome.Succeeded;
+    }
+
+    private static ResidualDisposeOutcome DeleteRegistryValue(ResidualAction action)
+    {
+        if (action.Hive is null ||
+            action.View is null ||
+            string.IsNullOrWhiteSpace(action.RegistryKeyPath) ||
+            action.ValueName is null ||
+            !action.RegistryKeyPath.Trim().TrimEnd('\\').Equals(RegisteredApplicationsKey, StringComparison.OrdinalIgnoreCase))
+        {
+            return ResidualDisposeOutcome.Failed;
+        }
+
+        using var baseKey = RegistryKey.OpenBaseKey(action.Hive.Value, action.View.Value);
+        using var key = baseKey.OpenSubKey(RegisteredApplicationsKey, writable: true);
+        if (key is null)
+        {
+            return ResidualDisposeOutcome.Succeeded;
+        }
+
+        var actualName = key.GetValueNames()
+            .FirstOrDefault(name => name.Equals(action.ValueName, StringComparison.OrdinalIgnoreCase));
+        if (actualName is null)
+        {
+            return ResidualDisposeOutcome.Succeeded;
+        }
+
+        var data = key.GetValue(actualName) as string;
+        if (string.IsNullOrWhiteSpace(data) || data.TrimStart().StartsWith("@", StringComparison.Ordinal))
+        {
+            return ResidualDisposeOutcome.Skipped;
+        }
+
+        var capabilitiesPath = data.Trim().TrimStart('\\');
+        if (string.IsNullOrWhiteSpace(capabilitiesPath))
+        {
+            return ResidualDisposeOutcome.Skipped;
+        }
+
+        using (var capabilityKey = baseKey.OpenSubKey(capabilitiesPath, writable: false))
+        {
+            if (capabilityKey is not null)
+            {
+                return ResidualDisposeOutcome.Skipped;
+            }
+        }
+
+        key.DeleteValue(actualName, throwOnMissingValue: false);
+        return ResidualDisposeOutcome.Succeeded;
+    }
+
+    private static ResidualDisposeOutcome ClearUsageTraceDirectory(ResidualAction action)
+    {
+        var normalized = NormalizePathOrNull(action.Path);
+        if (normalized is null || !GetUsageTraceDirectories().Any(dir => PathSafety.PathsEqual(normalized, dir)))
+        {
+            return ResidualDisposeOutcome.Failed;
+        }
+
+        if (!Directory.Exists(normalized))
+        {
+            return ResidualDisposeOutcome.Succeeded;
+        }
+
+        if ((File.GetAttributes(normalized) & FileAttributes.ReparsePoint) != 0 ||
+            SafeDirectoryWalker.HasReparsePointAncestor(normalized))
+        {
+            return ResidualDisposeOutcome.Failed;
+        }
+
+        foreach (var entry in new DirectoryInfo(normalized).GetFileSystemInfos())
+        {
+            if ((entry.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+            {
+                continue;
+            }
+
+            try
+            {
+                if ((entry.Attributes & FileAttributes.ReadOnly) != 0)
+                {
+                    File.SetAttributes(entry.FullName, entry.Attributes & ~FileAttributes.ReadOnly);
+                }
+
+                File.Delete(entry.FullName);
+            }
+            catch (Exception ex) when (IsAccessDenied(ex))
+            {
+                return ResidualDisposeOutcome.AccessDenied;
+            }
+            catch
+            {
+                return ResidualDisposeOutcome.Failed;
+            }
+        }
+
+        return ResidualDisposeOutcome.Succeeded;
+    }
+
+    private static ResidualDisposeOutcome ClearUsageTraceRegistryKey(ResidualAction action)
+    {
+        if (action.Hive != RegistryHive.CurrentUser ||
+            action.View is null ||
+            string.IsNullOrWhiteSpace(action.RegistryKeyPath))
+        {
+            return ResidualDisposeOutcome.Failed;
+        }
+
+        var keyPath = action.RegistryKeyPath.Trim().TrimEnd('\\');
+        if (!UsageTraceRegistryKeys.Any(allowed => allowed.Equals(keyPath, StringComparison.OrdinalIgnoreCase)))
+        {
+            return ResidualDisposeOutcome.Failed;
+        }
+
+        using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, action.View.Value);
+        using var key = baseKey.OpenSubKey(keyPath, writable: true);
+        if (key is null)
+        {
+            return ResidualDisposeOutcome.Succeeded;
+        }
+
+        foreach (var subKey in key.GetSubKeyNames())
+        {
+            key.DeleteSubKeyTree(subKey, throwOnMissingSubKey: false);
+        }
+
+        foreach (var valueName in key.GetValueNames())
+        {
+            key.DeleteValue(valueName, throwOnMissingValue: false);
+        }
+
+        return ResidualDisposeOutcome.Succeeded;
+    }
+
+    private static IReadOnlyList<string> GetUsageTraceDirectories()
+    {
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var recent = Path.Combine(appData, "Microsoft", "Windows", "Recent");
+        return new[]
+            {
+                recent,
+                Path.Combine(recent, "AutomaticDestinations"),
+                Path.Combine(recent, "CustomDestinations"),
+            }
+            .Select(NormalizePathOrNull)
+            .Where(path => path is not null)
+            .Cast<string>()
+            .ToList();
     }
 
     private static ResidualDisposeOutcome DeleteScheduledTask(ResidualAction action, string tasksRoot)
@@ -1480,9 +2439,18 @@ public static class ResidualDisposer
 
             dynamic scheduler = service;
             scheduler.Connect();
-            folder = scheduler.GetFolder("\\");
-            dynamic rootFolder = folder;
-            rootFolder.DeleteTask(taskName, 0);
+            var trimmed = taskName.TrimStart('\\');
+            var lastSlash = trimmed.LastIndexOf('\\');
+            var folderPath = lastSlash > 0 ? "\\" + trimmed.Substring(0, lastSlash) : "\\";
+            var leafName = lastSlash >= 0 ? trimmed.Substring(lastSlash + 1) : trimmed;
+            if (string.IsNullOrWhiteSpace(leafName))
+            {
+                return false;
+            }
+
+            folder = scheduler.GetFolder(folderPath);
+            dynamic taskFolder = folder;
+            taskFolder.DeleteTask(leafName, 0);
             return true;
         }
         catch
@@ -1601,6 +2569,251 @@ public static class ResidualDisposer
 
         return ResidualDisposeOutcome.Succeeded;
     }
+
+    private static ResidualDisposeOutcome DeleteEmptyDirectory(ResidualAction action, IReadOnlyList<string> emptyFolderRoots)
+    {
+        var normalized = NormalizePathOrNull(action.Path);
+        if (normalized is null || !IsSafeEmptyDirectory(normalized, emptyFolderRoots))
+        {
+            return ResidualDisposeOutcome.Failed;
+        }
+
+        if (!Directory.Exists(normalized))
+        {
+            return ResidualDisposeOutcome.Succeeded;
+        }
+
+        if (!IsEmptyDirectoryTree(normalized, depth: 0))
+        {
+            // A file or link appeared after the scan: keep the whole folder so
+            // the user can review it instead of deleting user data.
+            return ResidualDisposeOutcome.Skipped;
+        }
+
+        DeleteEmptyDirectoryTree(normalized, depth: 0);
+        return ResidualDisposeOutcome.Succeeded;
+    }
+
+    private static bool IsEmptyDirectoryTree(string directory, int depth)
+    {
+        if (depth > 64)
+        {
+            return false;
+        }
+
+        var attributes = File.GetAttributes(directory);
+        if ((attributes & FileAttributes.Directory) == 0 ||
+            (attributes & FileAttributes.ReparsePoint) != 0 ||
+            SafeDirectoryWalker.HasReparsePointAncestor(directory))
+        {
+            return false;
+        }
+
+        var entries = new DirectoryInfo(directory).GetFileSystemInfos();
+        foreach (var entry in entries)
+        {
+            var entryAttributes = entry.Attributes;
+            if ((entryAttributes & FileAttributes.ReparsePoint) != 0 ||
+                (entryAttributes & FileAttributes.Directory) == 0)
+            {
+                return false;
+            }
+
+            if (!IsEmptyDirectoryTree(entry.FullName, depth + 1))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static void DeleteEmptyDirectoryTree(string directory, int depth)
+    {
+        if (depth > 64)
+        {
+            return;
+        }
+
+        var entries = new DirectoryInfo(directory).GetFileSystemInfos();
+        foreach (var entry in entries)
+        {
+            if ((entry.Attributes & FileAttributes.Directory) != 0 &&
+                (entry.Attributes & FileAttributes.ReparsePoint) == 0)
+            {
+                DeleteEmptyDirectoryTree(entry.FullName, depth + 1);
+            }
+        }
+
+        Directory.Delete(directory, recursive: false);
+    }
+
+    public static bool IsSafeEmptyDirectory(string path, IEnumerable<string>? allowedRoots = null)
+    {
+        var normalized = NormalizePathOrNull(path);
+        if (normalized is null || !PathSafety.IsLocalDrivePath(normalized))
+        {
+            return false;
+        }
+
+        var driveRoot = Path.GetPathRoot(normalized);
+        if (string.IsNullOrWhiteSpace(driveRoot) || PathSafety.PathsEqual(normalized, driveRoot))
+        {
+            return false;
+        }
+
+        var roots = (allowedRoots ?? ResidualScanner.GetDefaultEmptyFolderRoots())
+            .Select(NormalizePathOrNull)
+            .Where(root => root is not null)
+            .Cast<string>()
+            .ToList();
+        var isInsideAllowedRoot = roots.Any(root =>
+            PathSafety.IsSubPath(normalized, root) && !PathSafety.PathsEqual(normalized, root));
+        if (!isInsideAllowedRoot)
+        {
+            return false;
+        }
+
+        try
+        {
+            if (SafeDirectoryWalker.HasReparsePointAncestor(normalized))
+            {
+                return false;
+            }
+
+            if (Directory.Exists(normalized) &&
+                (File.GetAttributes(normalized) & FileAttributes.ReparsePoint) != 0)
+            {
+                return false;
+            }
+        }
+        catch
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static ResidualDisposeOutcome DeleteServiceRegistration(ResidualAction action)
+    {
+        var serviceName = action.ServiceName?.Trim();
+        if (string.IsNullOrWhiteSpace(serviceName) ||
+            serviceName.Length > 256 ||
+            serviceName.IndexOfAny(new[] { '\\', '/', '\0' }) >= 0 ||
+            serviceName is "." or "..")
+        {
+            return ResidualDisposeOutcome.Failed;
+        }
+
+        // Re-check the service image at execution time: never delete a service
+        // whose binary has been restored or whose ImagePath cannot be parsed.
+        string? imagePath;
+        try
+        {
+            var view = Environment.Is64BitOperatingSystem ? RegistryView.Registry64 : RegistryView.Default;
+            using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+            using var serviceKey = baseKey.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + serviceName, writable: false);
+            if (serviceKey is null)
+            {
+                return ResidualDisposeOutcome.Succeeded;
+            }
+
+            imagePath = serviceKey.GetValue("ImagePath") as string;
+        }
+        catch (Exception ex) when (IsAccessDenied(ex))
+        {
+            return ResidualDisposeOutcome.AccessDenied;
+        }
+
+        var executable = ResidualScanner.TryExtractServiceExecutablePath(imagePath);
+        if (executable is null || File.Exists(executable))
+        {
+            return ResidualDisposeOutcome.Skipped;
+        }
+
+        return DeleteServiceNative(serviceName);
+    }
+
+    private static ResidualDisposeOutcome DeleteServiceNative(string serviceName)
+    {
+        const uint ScManagerConnect = 0x0001;
+        const uint ServiceDelete = 0x00010000;
+        var manager = OpenSCManager(null, null, ScManagerConnect);
+        if (manager == IntPtr.Zero)
+        {
+            var errorCode = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+            if (errorCode == 5)
+            {
+                return ResidualDisposeOutcome.AccessDenied;
+            }
+
+            throw new InvalidOperationException(new System.ComponentModel.Win32Exception(errorCode).Message);
+        }
+
+        try
+        {
+            var service = OpenService(manager, serviceName, ServiceDelete);
+            if (service == IntPtr.Zero)
+            {
+                var errorCode = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+                if (errorCode == 1060)
+                {
+                    return ResidualDisposeOutcome.Succeeded;
+                }
+
+                if (errorCode == 5)
+                {
+                    return ResidualDisposeOutcome.AccessDenied;
+                }
+
+                throw new InvalidOperationException(new System.ComponentModel.Win32Exception(errorCode).Message);
+            }
+
+            try
+            {
+                if (DeleteService(service))
+                {
+                    return ResidualDisposeOutcome.Succeeded;
+                }
+
+                var errorCode = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+                if (errorCode == 1060 || errorCode == 1072)
+                {
+                    return ResidualDisposeOutcome.Succeeded;
+                }
+
+                if (errorCode == 5)
+                {
+                    return ResidualDisposeOutcome.AccessDenied;
+                }
+
+                throw new InvalidOperationException(new System.ComponentModel.Win32Exception(errorCode).Message);
+            }
+            finally
+            {
+                CloseServiceHandle(service);
+            }
+        }
+        finally
+        {
+            CloseServiceHandle(manager);
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("advapi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr OpenSCManager(string? machineName, string? databaseName, uint desiredAccess);
+
+    [System.Runtime.InteropServices.DllImport("advapi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr OpenService(IntPtr serviceManager, string serviceName, uint desiredAccess);
+
+    [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool DeleteService(IntPtr service);
+
+    [System.Runtime.InteropServices.DllImport("advapi32.dll", SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool CloseServiceHandle(IntPtr handle);
 
     public static bool IsSafeResidualDirectory(string path)
     {
@@ -1929,9 +3142,14 @@ public static class ResidualElevation
             ResidualActionKind.DeleteUninstallRegistryKey or ResidualActionKind.DeleteStartupRegistryValue =>
                 action.Hive == RegistryHive.LocalMachine,
             ResidualActionKind.DeleteScheduledTask => true,
+            ResidualActionKind.DeleteService => true,
             ResidualActionKind.DeleteShortcut => IsUnderCommonShortcutRoot(action.Path),
             ResidualActionKind.DeleteLeftoverDirectory =>
                 action.Hive == RegistryHive.LocalMachine || IsMachineWidePath(action.Path),
+            ResidualActionKind.DeleteEmptyDirectory => false,
+            ResidualActionKind.DeleteRegistryKey or ResidualActionKind.DeleteRegistryValue =>
+                action.Hive == RegistryHive.LocalMachine,
+            ResidualActionKind.ClearUsageTraceDirectory or ResidualActionKind.ClearUsageTraceRegistryKey => false,
             _ => false,
         };
     }

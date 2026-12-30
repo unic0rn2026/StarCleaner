@@ -5,6 +5,7 @@ namespace StarCleaner.Core;
 public enum CommonAppKind
 {
     WeChat,
+    WeCom,
     QQ,
     QQMusic,
     NetEaseCloudMusic,
@@ -13,6 +14,10 @@ public enum CommonAppKind
     MicrosoftTeams,
     Feishu,
     WeMeet,
+    BaiduNetdisk,
+    TencentVideo,
+    IQIYI,
+    Youku,
 }
 
 public sealed class AppCleanupContext
@@ -166,16 +171,21 @@ public static class CommonAppProcessDetector
     private static readonly IReadOnlyDictionary<CommonAppKind, string[]> ProcessNames =
         new Dictionary<CommonAppKind, string[]>
         {
-            [CommonAppKind.WeChat] = new[] { "WeChat", "Weixin" },
-            [CommonAppKind.QQ] = new[] { "QQ" },
+        [CommonAppKind.WeChat] = new[] { "WeChat", "Weixin" },
+        [CommonAppKind.WeCom] = new[] { "WXWork", "WXWorkApp" },
+        [CommonAppKind.QQ] = new[] { "QQ" },
             [CommonAppKind.QQMusic] = new[] { "QQMusic" },
             [CommonAppKind.NetEaseCloudMusic] = new[] { "cloudmusic" },
             [CommonAppKind.DingTalk] = new[] { "DingTalk" },
             [CommonAppKind.WpsOffice] = new[] { "wps", "et", "wpp", "wpspdf", "wpscloudsvr", "wpscenter" },
             [CommonAppKind.MicrosoftTeams] = new[] { "Teams", "ms-teams" },
             [CommonAppKind.Feishu] = new[] { "Feishu", "Lark" },
-            [CommonAppKind.WeMeet] = new[] { "wemeetapp", "wemeet", "TencentMeeting" },
-        };
+        [CommonAppKind.WeMeet] = new[] { "wemeetapp", "wemeet", "TencentMeeting" },
+        [CommonAppKind.BaiduNetdisk] = new[] { "BaiduNetdisk" },
+        [CommonAppKind.TencentVideo] = new[] { "QQLive", "QQVideo" },
+        [CommonAppKind.IQIYI] = new[] { "QyClient", "iQIYI" },
+        [CommonAppKind.Youku] = new[] { "YoukuClient", "Youku" },
+    };
 
     public static IReadOnlyList<string> GetProcessNames(CommonAppKind kind) => ProcessNames[kind];
 

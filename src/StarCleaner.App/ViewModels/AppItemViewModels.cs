@@ -217,6 +217,10 @@ public sealed class AppItemViewModel : INotifyPropertyChanged
                 _iconForeground = UiBrushes.Frozen(0x11, 0x97, 0x5E);
                 _iconBackground = UiBrushes.Frozen(0xE6, 0xF6, 0xEE);
                 break;
+            case CommonAppKind.WeCom:
+                _iconForeground = UiBrushes.Frozen(0x1C, 0x8A, 0xCE);
+                _iconBackground = UiBrushes.Frozen(0xE6, 0xF5, 0xFC);
+                break;
             case CommonAppKind.QQ:
                 _iconForeground = UiBrushes.Frozen(0x2B, 0x70, 0xDF);
                 _iconBackground = UiBrushes.Frozen(0xE8, 0xF1, 0xFF);
@@ -248,6 +252,22 @@ public sealed class AppItemViewModel : INotifyPropertyChanged
             case CommonAppKind.WeMeet:
                 _iconForeground = UiBrushes.Frozen(0x0E, 0x8F, 0x8A);
                 _iconBackground = UiBrushes.Frozen(0xE4, 0xF6, 0xF4);
+                break;
+            case CommonAppKind.BaiduNetdisk:
+                _iconForeground = UiBrushes.Frozen(0x29, 0x33, 0xE0);
+                _iconBackground = UiBrushes.Frozen(0xE8, 0xEA, 0xFD);
+                break;
+            case CommonAppKind.TencentVideo:
+                _iconForeground = UiBrushes.Frozen(0x1E, 0x8B, 0xFF);
+                _iconBackground = UiBrushes.Frozen(0xE7, 0xF2, 0xFF);
+                break;
+            case CommonAppKind.IQIYI:
+                _iconForeground = UiBrushes.Frozen(0x00, 0xBE, 0x06);
+                _iconBackground = UiBrushes.Frozen(0xE6, 0xF8, 0xE7);
+                break;
+            case CommonAppKind.Youku:
+                _iconForeground = UiBrushes.Frozen(0x0D, 0x9E, 0xD8);
+                _iconBackground = UiBrushes.Frozen(0xE5, 0xF6, 0xFC);
                 break;
             default:
                 _iconForeground = UiBrushes.Frozen(0x2E, 0x6B, 0xE5);
@@ -528,12 +548,17 @@ public sealed class AppItemViewModel : INotifyPropertyChanged
             {
                 var defaultKey = Kind switch
                 {
+                    CommonAppKind.WeCom => "AppVariant_WeCom",
                     CommonAppKind.QQMusic => "AppVariant_QQMusic",
                     CommonAppKind.NetEaseCloudMusic => "AppVariant_NetEase",
                     CommonAppKind.DingTalk => "AppVariant_DingTalk",
                     CommonAppKind.WpsOffice => "AppVariant_Wps",
                     CommonAppKind.Feishu => "AppVariant_Feishu",
                     CommonAppKind.WeMeet => "AppVariant_WeMeet",
+                    CommonAppKind.BaiduNetdisk => "AppVariant_BaiduNetdisk",
+                    CommonAppKind.TencentVideo => "AppVariant_TencentVideo",
+                    CommonAppKind.IQIYI => "AppVariant_IQIYI",
+                    CommonAppKind.Youku => "AppVariant_Youku",
                     _ => null,
                 };
                 if (defaultKey is not null)
@@ -784,6 +809,7 @@ public sealed class AppItemViewModel : INotifyPropertyChanged
     private static string GetNameKey(CommonAppKind kind) => kind switch
     {
         CommonAppKind.WeChat => "AppName_WeChat",
+        CommonAppKind.WeCom => "AppName_WeCom",
         CommonAppKind.QQ => "AppName_QQ",
         CommonAppKind.QQMusic => "AppName_QQMusic",
         CommonAppKind.NetEaseCloudMusic => "AppName_NetEase",
@@ -792,12 +818,17 @@ public sealed class AppItemViewModel : INotifyPropertyChanged
         CommonAppKind.MicrosoftTeams => "AppName_Teams",
         CommonAppKind.Feishu => "AppName_Feishu",
         CommonAppKind.WeMeet => "AppName_WeMeet",
+        CommonAppKind.BaiduNetdisk => "AppName_BaiduNetdisk",
+        CommonAppKind.TencentVideo => "AppName_TencentVideo",
+        CommonAppKind.IQIYI => "AppName_IQIYI",
+        CommonAppKind.Youku => "AppName_Youku",
         _ => "AppName_Teams",
     };
 
     private static string GetDataHelpKey(CommonAppKind kind) => kind switch
     {
         CommonAppKind.WeChat => "AppsDataHelp_WeChat",
+        CommonAppKind.WeCom => "AppsDataHelp_WeCom",
         CommonAppKind.QQ => "AppsDataHelp_QQ",
         CommonAppKind.QQMusic => "AppsDataHelp_QQMusic",
         CommonAppKind.NetEaseCloudMusic => "AppsDataHelp_NetEase",
@@ -806,12 +837,17 @@ public sealed class AppItemViewModel : INotifyPropertyChanged
         CommonAppKind.MicrosoftTeams => "AppsDataHelp_Teams",
         CommonAppKind.Feishu => "AppsDataHelp_Feishu",
         CommonAppKind.WeMeet => "AppsDataHelp_WeMeet",
+        CommonAppKind.BaiduNetdisk => "AppsDataHelp_BaiduNetdisk",
+        CommonAppKind.TencentVideo => "AppsDataHelp_TencentVideo",
+        CommonAppKind.IQIYI => "AppsDataHelp_IQIYI",
+        CommonAppKind.Youku => "AppsDataHelp_Youku",
         _ => "AppsDataHelp_Teams",
     };
 
     private static string GetBadgeKey(CommonAppKind kind) => kind switch
     {
         CommonAppKind.WeChat => "AppBadge_WeChat",
+        CommonAppKind.WeCom => "AppBadge_WeCom",
         CommonAppKind.QQ => "AppBadge_QQ",
         CommonAppKind.QQMusic => "AppBadge_QQMusic",
         CommonAppKind.NetEaseCloudMusic => "AppBadge_NetEase",
@@ -820,6 +856,10 @@ public sealed class AppItemViewModel : INotifyPropertyChanged
         CommonAppKind.MicrosoftTeams => "AppBadge_Teams",
         CommonAppKind.Feishu => "AppBadge_Feishu",
         CommonAppKind.WeMeet => "AppBadge_WeMeet",
+        CommonAppKind.BaiduNetdisk => "AppBadge_BaiduNetdisk",
+        CommonAppKind.TencentVideo => "AppBadge_TencentVideo",
+        CommonAppKind.IQIYI => "AppBadge_IQIYI",
+        CommonAppKind.Youku => "AppBadge_Youku",
         _ => "AppBadge_Teams",
     };
 

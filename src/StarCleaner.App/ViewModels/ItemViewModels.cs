@@ -479,12 +479,19 @@ public sealed class HistoryEntryViewModel
     private static string GetAppNameKey(CommonAppKind kind) => kind switch
     {
         CommonAppKind.WeChat => "AppName_WeChat",
+        CommonAppKind.WeCom => "AppName_WeCom",
         CommonAppKind.QQ => "AppName_QQ",
         CommonAppKind.QQMusic => "AppName_QQMusic",
         CommonAppKind.NetEaseCloudMusic => "AppName_NetEase",
         CommonAppKind.DingTalk => "AppName_DingTalk",
         CommonAppKind.WpsOffice => "AppName_Wps",
         CommonAppKind.MicrosoftTeams => "AppName_Teams",
+        CommonAppKind.Feishu => "AppName_Feishu",
+        CommonAppKind.WeMeet => "AppName_WeMeet",
+        CommonAppKind.BaiduNetdisk => "AppName_BaiduNetdisk",
+        CommonAppKind.TencentVideo => "AppName_TencentVideo",
+        CommonAppKind.IQIYI => "AppName_IQIYI",
+        CommonAppKind.Youku => "AppName_Youku",
         _ => "AppName_Teams",
     };
 }

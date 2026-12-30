@@ -11,6 +11,7 @@ public static class AppCleanupRules
     public static readonly CommonAppKind[] SupportedApps =
     {
         CommonAppKind.WeChat,
+        CommonAppKind.WeCom,
         CommonAppKind.QQ,
         CommonAppKind.QQMusic,
         CommonAppKind.NetEaseCloudMusic,
@@ -19,6 +20,10 @@ public static class AppCleanupRules
         CommonAppKind.MicrosoftTeams,
         CommonAppKind.Feishu,
         CommonAppKind.WeMeet,
+        CommonAppKind.BaiduNetdisk,
+        CommonAppKind.TencentVideo,
+        CommonAppKind.IQIYI,
+        CommonAppKind.Youku,
     };
 
     private static readonly HashSet<string> SafeCacheDirectoryNames = new(StringComparer.OrdinalIgnoreCase)
@@ -60,6 +65,7 @@ public static class AppCleanupRules
     public static string GetAppId(CommonAppKind kind) => kind switch
     {
         CommonAppKind.WeChat => "wechat",
+        CommonAppKind.WeCom => "wecom",
         CommonAppKind.QQ => "qq",
         CommonAppKind.QQMusic => "qqmusic",
         CommonAppKind.NetEaseCloudMusic => "netease",
@@ -68,6 +74,10 @@ public static class AppCleanupRules
         CommonAppKind.MicrosoftTeams => "teams",
         CommonAppKind.Feishu => "feishu",
         CommonAppKind.WeMeet => "wemeet",
+        CommonAppKind.BaiduNetdisk => "baidunetdisk",
+        CommonAppKind.TencentVideo => "tencentvideo",
+        CommonAppKind.IQIYI => "iqiyi",
+        CommonAppKind.Youku => "youku",
         _ => kind.ToString().ToLowerInvariant(),
     };
 
@@ -96,6 +106,7 @@ public static class AppCleanupRules
         var result = kind switch
         {
             CommonAppKind.WeChat => DetectWeChat(context, normalizedCustom, builder),
+            CommonAppKind.WeCom => DetectWeCom(context, normalizedCustom, builder),
             CommonAppKind.QQ => DetectQq(context, normalizedCustom, builder),
             CommonAppKind.QQMusic => DetectGenericApp(
                 context, normalizedCustom, builder, "AppVariant_QQMusic",
@@ -156,6 +167,10 @@ public static class AppCleanupRules
             CommonAppKind.MicrosoftTeams => DetectTeams(context, normalizedCustom, builder),
             CommonAppKind.Feishu => DetectFeishu(context, normalizedCustom, builder),
             CommonAppKind.WeMeet => DetectWeMeet(context, normalizedCustom, builder),
+            CommonAppKind.BaiduNetdisk => DetectBaiduNetdisk(context, normalizedCustom, builder),
+            CommonAppKind.TencentVideo => DetectTencentVideo(context, normalizedCustom, builder),
+            CommonAppKind.IQIYI => DetectIQIYI(context, normalizedCustom, builder),
+            CommonAppKind.Youku => DetectYouku(context, normalizedCustom, builder),
             _ => null,
         };
 
@@ -315,6 +330,140 @@ public static class AppCleanupRules
             customRoot is not null, customRoot, builder.Targets, builder.VariantKeys.ToArray(),
             matchedCustomRoot: builder.MatchedCustomRoot,
             installedVersion: version ?? string.Empty);
+    }
+
+    // ------------------------------------------------------------------
+    // Enterprise WeChat (WeCom / WXWork)
+    // ------------------------------------------------------------------
+    private static AppProfileDetection DetectWeCom(AppCleanupContext ctx, string? customRoot, TargetBuilder builder)
+    {
+        var install = FindInstallDirectory(ctx, new[]
+        {
+            RegistryDirectory(ctx, @"HKCU\Software\Tencent\WXWork\InstallPath"),
+            Path.Combine(ctx.ProgramFilesX86, "WXWork", "WXWork.exe"),
+            Path.Combine(ctx.ProgramFiles, "WXWork", "WXWork.exe"),
+            Path.Combine(ctx.LocalAppData, "Programs", "WXWork", "WXWork.exe"),
+            Path.Combine(ctx.ProgramFilesX86, "Tencent", "WXWork", "WXWork.exe"),
+            Path.Combine(ctx.ProgramFiles, "Tencent", "WXWork", "WXWork.exe"),
+        });
+        var version = ReadAppInstalledVersion(ctx, CommonAppKind.WeCom, install);
+
+        IReadOnlyList<string> roots = customRoot is not null
+            ? new List<string> { customRoot }
+            : DistinctExistingDirectories(ctx, new[]
+            {
+                Path.Combine(ctx.DocumentsDirectory, "WXWork"),
+                Path.Combine(ctx.UserProfile, "Documents", "WXWork"),
+                Path.Combine(ctx.RoamingAppData, "Tencent", "WXWork"),
+                Path.Combine(ctx.LocalAppData, "Tencent", "WXWork"),
+                Path.Combine(ctx.RoamingAppData, "WXWork"),
+                Path.Combine(ctx.LocalAppData, "WXWork"),
+            });
+
+        var explicitTargets = new (string Relative, string CategoryKey, bool SkipRecent)[]
+        {
+            ("Cache", "AppCat_Cache", false),
+            ("Temp", "AppCat_Temp", true),
+            ("Log", "AppCat_Logs", false),
+            ("Logs", "AppCat_Logs", false),
+            ("Crash", "AppCat_Crash", true),
+            ("Crashpad", "AppCat_Crash", true),
+            ("Update", "AppCat_Update", false),
+            ("update", "AppCat_Update", false),
+            (Path.Combine("Global", "Cache"), "AppCat_Cache", false),
+            (Path.Combine("Global", "Temp"), "AppCat_Temp", true),
+            (Path.Combine("Global", "Log"), "AppCat_Logs", false),
+            (Path.Combine("Global", "Logs"), "AppCat_Logs", false),
+            (Path.Combine("Global", "Crash"), "AppCat_Crash", true),
+            (Path.Combine("Global", "Crashpad"), "AppCat_Crash", true),
+            (Path.Combine("Global", "Update"), "AppCat_Update", false),
+            (Path.Combine("Global", "Updater"), "AppCat_Update", false),
+        };
+
+        foreach (var root in roots)
+        {
+            DiscoverSafeNamedCaches(root, "AppVariant_WeCom", ctx, builder, maxDepth: 4);
+            DiscoverWeComExtraFolders(root, ctx, builder, maxDepth: 4);
+            foreach (var (relative, categoryKey, skipRecent) in explicitTargets)
+            {
+                builder.Add("AppVariant_WeCom", categoryKey, Path.Combine(root, relative), skipRecent);
+            }
+        }
+
+        if (install is not null || roots.Count > 0 || builder.Targets.Count > 0)
+        {
+            builder.MarkVariant("AppVariant_WeCom");
+        }
+
+        return new AppProfileDetection(
+            CommonAppKind.WeCom, "wecom", install ?? string.Empty, roots,
+            customRoot is not null, customRoot, builder.Targets, builder.VariantKeys.ToArray(),
+            matchedCustomRoot: builder.MatchedCustomRoot,
+            installedVersion: version ?? string.Empty);
+    }
+
+    private static void DiscoverWeComExtraFolders(
+        string root,
+        AppCleanupContext ctx,
+        TargetBuilder builder,
+        int maxDepth)
+    {
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Walk(root, 0);
+
+        void Walk(string directory, int depth)
+        {
+            if (depth >= maxDepth)
+            {
+                return;
+            }
+
+            var normalized = NormalizeDirectory(directory);
+            if (normalized is null || !ctx.DirectoryExists(normalized) || !visited.Add(normalized))
+            {
+                return;
+            }
+
+            string[] children;
+            try
+            {
+                children = Directory.GetDirectories(normalized);
+            }
+            catch
+            {
+                return;
+            }
+
+            Array.Sort(children, StringComparer.OrdinalIgnoreCase);
+            foreach (var child in children)
+            {
+                if (IsReparsePoint(child))
+                {
+                    continue;
+                }
+
+                var name = Path.GetFileName(child);
+                var lower = name.ToLowerInvariant();
+                if (lower == "temp")
+                {
+                    builder.Add("AppVariant_WeCom", "AppCat_Temp", child, skipRecentFiles: true);
+                    continue;
+                }
+
+                if (lower is "update" or "updater" or "updatepackages")
+                {
+                    builder.Add("AppVariant_WeCom", "AppCat_Update", child);
+                    continue;
+                }
+
+                if (name.StartsWith(".") || ExcludedDiscoveryNames.Contains(lower))
+                {
+                    continue;
+                }
+
+                Walk(child, depth + 1);
+            }
+        }
     }
 
     private static string? ClassifyWechatFamily(AppCleanupContext ctx, string? installDirectory, string? version)
@@ -1084,6 +1233,138 @@ public static class AppCleanupRules
             installedVersion: version ?? string.Empty);
     }
 
+    private static AppProfileDetection DetectSimpleApp(
+        AppCleanupContext ctx,
+        string? customRoot,
+        TargetBuilder builder,
+        string variantKey,
+        string[] defaultRoots,
+        string[] installCandidates,
+        string[] executableNames,
+        int depth = 4)
+    {
+        var install = FindInstallDirectory(ctx, installCandidates);
+        var version = ReadInstalledVersion(ctx, install, executableNames);
+        IReadOnlyList<string> roots = customRoot is not null
+            ? new List<string> { customRoot }
+            : DistinctExistingDirectories(ctx, defaultRoots);
+
+        var relativeTargets = new (string Relative, string CategoryKey, bool SkipRecent)[]
+        {
+            ("Cache", "AppCat_Cache", false),
+            ("Temp", "AppCat_Temp", true),
+            ("Log", "AppCat_Logs", false),
+            ("Logs", "AppCat_Logs", false),
+            ("Crash", "AppCat_Crash", true),
+            ("Crashpad", "AppCat_Crash", true),
+            ("Update", "AppCat_Update", false),
+            ("Updater", "AppCat_Update", false),
+            (Path.Combine("Global", "Cache"), "AppCat_Cache", false),
+            (Path.Combine("Global", "Temp"), "AppCat_Temp", true),
+            (Path.Combine("Global", "Log"), "AppCat_Logs", false),
+            (Path.Combine("Global", "Logs"), "AppCat_Logs", false),
+            (Path.Combine("Global", "Crash"), "AppCat_Crash", true),
+            (Path.Combine("Global", "Update"), "AppCat_Update", false),
+        };
+
+        foreach (var root in roots)
+        {
+            DiscoverSafeNamedCaches(root, variantKey, ctx, builder, maxDepth: depth);
+            foreach (var (relative, categoryKey, skipRecent) in relativeTargets)
+            {
+                builder.Add(variantKey, categoryKey, Path.Combine(root, relative), skipRecent);
+            }
+        }
+
+        if (install is not null || roots.Count > 0 || builder.Targets.Count > 0)
+        {
+            builder.MarkVariant(variantKey);
+        }
+
+        return new AppProfileDetection(
+            builder.Kind, builder.AppId, install ?? string.Empty, roots,
+            customRoot is not null, customRoot, builder.Targets, builder.VariantKeys.ToArray(),
+            matchedCustomRoot: builder.MatchedCustomRoot,
+            installedVersion: version ?? string.Empty);
+    }
+
+    private static AppProfileDetection DetectBaiduNetdisk(AppCleanupContext ctx, string? customRoot, TargetBuilder builder) =>
+        DetectSimpleApp(
+            ctx,
+            customRoot,
+            builder,
+            "AppVariant_BaiduNetdisk",
+            new[]
+            {
+                Path.Combine(ctx.RoamingAppData, "baidu", "BaiduNetdisk"),
+                Path.Combine(ctx.LocalAppData, "baidu", "BaiduNetdisk"),
+            },
+            new[]
+            {
+                Path.Combine(ctx.ProgramFilesX86, "Baidu", "BaiduNetdisk", "BaiduNetdisk.exe"),
+                Path.Combine(ctx.ProgramFiles, "Baidu", "BaiduNetdisk", "BaiduNetdisk.exe"),
+                Path.Combine(ctx.LocalAppData, "baidu", "BaiduNetdisk", "BaiduNetdisk.exe"),
+            },
+            new[] { "BaiduNetdisk.exe" });
+
+    private static AppProfileDetection DetectTencentVideo(AppCleanupContext ctx, string? customRoot, TargetBuilder builder) =>
+        DetectSimpleApp(
+            ctx,
+            customRoot,
+            builder,
+            "AppVariant_TencentVideo",
+            new[]
+            {
+                Path.Combine(ctx.RoamingAppData, "Tencent", "QQLive"),
+                Path.Combine(ctx.LocalAppData, "Tencent", "QQLive"),
+            },
+            new[]
+            {
+                Path.Combine(ctx.ProgramFilesX86, "Tencent", "QQLive", "QQLive.exe"),
+                Path.Combine(ctx.ProgramFiles, "Tencent", "QQLive", "QQLive.exe"),
+                Path.Combine(ctx.LocalAppData, "Tencent", "QQLive", "QQLive.exe"),
+            },
+            new[] { "QQLive.exe" });
+
+    private static AppProfileDetection DetectIQIYI(AppCleanupContext ctx, string? customRoot, TargetBuilder builder) =>
+        DetectSimpleApp(
+            ctx,
+            customRoot,
+            builder,
+            "AppVariant_IQIYI",
+            new[]
+            {
+                Path.Combine(ctx.LocalAppData, "iQIYI"),
+                Path.Combine(ctx.RoamingAppData, "iQIYI"),
+            },
+            new[]
+            {
+                Path.Combine(ctx.ProgramFilesX86, "iQIYI", "QyClient.exe"),
+                Path.Combine(ctx.ProgramFiles, "iQIYI", "QyClient.exe"),
+                Path.Combine(ctx.LocalAppData, "iQIYI", "QyClient.exe"),
+                Path.Combine(ctx.LocalAppData, "iQIYI", "iQIYI.exe"),
+            },
+            new[] { "QyClient.exe", "iQIYI.exe", "IQIYI.exe" });
+
+    private static AppProfileDetection DetectYouku(AppCleanupContext ctx, string? customRoot, TargetBuilder builder) =>
+        DetectSimpleApp(
+            ctx,
+            customRoot,
+            builder,
+            "AppVariant_Youku",
+            new[]
+            {
+                Path.Combine(ctx.LocalAppData, "Youku"),
+                Path.Combine(ctx.RoamingAppData, "Youku"),
+            },
+            new[]
+            {
+                Path.Combine(ctx.ProgramFilesX86, "Youku", "YoukuClient.exe"),
+                Path.Combine(ctx.ProgramFiles, "Youku", "YoukuClient.exe"),
+                Path.Combine(ctx.LocalAppData, "Youku", "YoukuClient.exe"),
+            },
+            new[] { "YoukuClient.exe", "Youku.exe" });
+
     private static void DiscoverSafeNamedCaches(
         string root,
         string variantKey,
@@ -1228,6 +1509,7 @@ public static class AppCleanupRules
         return kind switch
         {
             CommonAppKind.WeChat => ReadInstalledVersion(ctx, installDirectory, "Weixin.exe", "WeChat.exe", Path.Combine("Bin", "WeChat.exe")),
+            CommonAppKind.WeCom => ReadInstalledVersion(ctx, installDirectory, "WXWork.exe", "WXWorkApp.exe"),
             CommonAppKind.QQ => ReadInstalledVersion(ctx, installDirectory, "QQ.exe", Path.Combine("Bin", "QQ.exe"), Path.Combine("QQNT", "QQ.exe")),
             CommonAppKind.QQMusic => ReadInstalledVersion(ctx, installDirectory, "QQMusic.exe", Path.Combine("Bin", "QQMusic.exe")),
             CommonAppKind.NetEaseCloudMusic => ReadInstalledVersion(ctx, installDirectory, "cloudmusic.exe"),

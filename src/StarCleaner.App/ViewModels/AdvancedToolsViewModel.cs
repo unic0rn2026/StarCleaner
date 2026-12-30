@@ -419,9 +419,10 @@ public sealed class AdvancedToolsViewModel : INotifyPropertyChanged
         _errorMessage = string.Empty;
         try
         {
-            var result = await Task.Run(() => ResidualDisposer.Dispose(selected)).ConfigureAwait(true);
-            _selectedResidualKeys.Clear();
-            var refreshed = await Task.Run(ResidualScanner.ScanAll).ConfigureAwait(true);
+                var emptyRoots = BuildScanRoots();
+                var result = await Task.Run(() => ResidualDisposer.Dispose(selected, emptyFolderRoots: emptyRoots)).ConfigureAwait(true);
+                _selectedResidualKeys.Clear();
+                var refreshed = await Task.Run(() => ResidualScanner.ScanAll(emptyRoots)).ConfigureAwait(true);
             _leftoversRaw = refreshed;
             _leftoversScanned = true;
             RebuildLeftovers();
@@ -488,7 +489,7 @@ public sealed class AdvancedToolsViewModel : INotifyPropertyChanged
 
                 var results = _isSandbox
                     ? Array.Empty<ResidualItem>()
-                    : await Task.Run(ResidualScanner.ScanAll).ConfigureAwait(true);
+                    : await Task.Run(() => ResidualScanner.ScanAll(roots)).ConfigureAwait(true);
                 _leftoversRaw = results;
                 _leftoversScanned = true;
                 RebuildLeftovers();

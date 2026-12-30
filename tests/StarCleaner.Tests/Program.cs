@@ -70,6 +70,10 @@ internal static class Program
         Tests.Add(("QQ executable versions distinguish classic and NTQQ rule families", Sync(QqVersionFamilyTests)));
         Tests.Add(("Catalog discovers browser, component, RDP, log and graphics caches without QAX", Sync(ExpandedBrowserAndGraphicsCatalogTests)));
         Tests.Add(("Feishu and Tencent Meeting rules clean verified caches and preserve user data", Sync(FeishuAndTencentMeetingRuleTests)));
+        Tests.Add(("WeCom rules clean verified caches and preserve user data", Sync(WeComRuleTests)));
+        Tests.Add(("Additional common apps clean caches and preserve user data", Sync(AdditionalCommonAppsRuleTests)));
+        Tests.Add(("Registry junk and usage trace checks are safe and selective", Sync(RegistryJunkAndUsageTraceTests)));
+        Tests.Add(("Residual empty folders and services are scanned and cleaned safely", Sync(ResidualEmptyFolderAndServiceTests)));
         Tests.Add(("Advanced tools find large files, duplicates and dead residual items read-only", Sync(AdvancedToolsTests)));
         Tests.Add(("Residual cleanup disposes only selected registry, task, shortcut and leftover items", Sync(ResidualDisposeTests)));
         Tests.Add(("Updater checks GitHub/Gitee releases and verifies downloads", UpdateServiceTests));
@@ -1193,6 +1197,269 @@ internal static class Program
             expectedFileCounts: wmReport.Categories.ToDictionary(category => category.Kind, category => category.FileCount)).GetAwaiter().GetResult();
         AssertTrue(new[] { wmLog, wmUpdate, wmWeb, wmResPkg }.All(path => !File.Exists(path)), "WeMeet Global caches/logs/updates should be deleted.");
         AssertTrue(new[] { wmDb, wmRuntime, wmAvatar, wmUser, wmPrefs }.All(File.Exists), "WeMeet databases, runtime resources and user files must be preserved.");
+    }
+
+    private static void WeComRuleTests()
+    {
+        using var scope = new TestScope("wecom");
+        var old = DateTime.UtcNow.AddHours(-2);
+        var root = Path.Combine(scope.Root, "wecom-app");
+        var versions = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var (context, _) = CreateAppTestContext(root, versions);
+        var exe = Path.Combine(root, "pf", "WXWork", "WXWork.exe");
+        CreateFile(exe, 10);
+        versions[exe] = "4.1.20.6008";
+
+        var docsBase = Path.Combine("user", "Documents", "WXWork");
+        var cache = WriteAgedFile(root, Path.Combine(docsBase, "corp1", "Cache", "c.dat"), 100, old);
+        var temp = WriteAgedFile(root, Path.Combine(docsBase, "corp1", "Temp", "t.tmp"), 100, old);
+        var log = WriteAgedFile(root, Path.Combine(docsBase, "corp1", "Log", "l.log"), 100, old);
+        var crash = WriteAgedFile(root, Path.Combine(docsBase, "Global", "Crash", "crash.dmp"), 100, old);
+        var update = WriteAgedFile(root, Path.Combine(docsBase, "Global", "Update", "u.zip"), 100, old);
+        var appDataLog = WriteAgedFile(root, Path.Combine("roaming", "Tencent", "WXWork", "log", "l.log"), 100, old);
+        var fileRecv = WriteAgedFile(root, Path.Combine(docsBase, "corp1", "FileRecv", "doc.pdf"), 100, old);
+        var image = WriteAgedFile(root, Path.Combine(docsBase, "corp1", "Image", "img.jpg"), 100, old);
+        var database = WriteAgedFile(root, Path.Combine(docsBase, "corp1", "Data", "chat.db"), 100, old);
+        var config = WriteAgedFile(root, Path.Combine(docsBase, "corp1", "Config", "conf.dat"), 100, old);
+
+        var profile = AppCleanupRules.Detect(CommonAppKind.WeCom, context);
+        AssertEqual("4.1.20.6008", profile.InstalledVersion);
+        AssertTrue(profile.VariantKeys.Contains("AppVariant_WeCom"), "WeCom variant should be detected.");
+        AssertTrue(profile.DataRoots.Any(dir => PathSafety.PathsEqual(dir, Path.Combine(root, docsBase))), "WeCom Documents\\WXWork root missing.");
+        AssertTrue(HasTargetEnding(profile, Path.Combine("WXWork", "corp1", "Cache")), "WeCom account Cache target missing. targets=" + string.Join(" | ", profile.Targets.Select(t => t.Target.Path)));
+        AssertTrue(HasTargetEnding(profile, Path.Combine("WXWork", "corp1", "Temp")), "WeCom account Temp target missing.");
+        AssertTrue(HasTargetEnding(profile, Path.Combine("WXWork", "corp1", "Log")), "WeCom account Log target missing.");
+        AssertTrue(HasTargetEnding(profile, Path.Combine("WXWork", "Global", "Crash")), "WeCom Global Crash target missing.");
+        AssertTrue(HasTargetEnding(profile, Path.Combine("WXWork", "Global", "Update")), "WeCom Global Update target missing.");
+        AssertTrue(HasTargetEnding(profile, Path.Combine("Tencent", "WXWork", "log")), "WeCom roaming log target missing.");
+        AssertNoTargetContains(profile, "\\FileRecv", "\\Image", "\\Data", "\\Config");
+
+        var engine = AppCleanupEngineFactory.CreateEngine(profile.Targets);
+        var report = engine.ScanAsync().GetAwaiter().GetResult();
+        AssertEqual(600L, report.TotalBytes);
+        engine.CleanAsync(
+            new[] { CleanCategoryKind.AppCache },
+            expectedFileCounts: report.Categories.ToDictionary(category => category.Kind, category => category.FileCount)).GetAwaiter().GetResult();
+        AssertTrue(new[] { cache, temp, log, crash, update, appDataLog }.All(path => !File.Exists(path)), "WeCom caches, temp, logs and update packages should be deleted.");
+        AssertTrue(new[] { fileRecv, image, database, config }.All(File.Exists), "WeCom chat files, images, databases and config must be preserved.");
+    }
+
+    private static void AdditionalCommonAppsRuleTests()
+    {
+        using var scope = new TestScope("additional-common-apps");
+        var old = DateTime.UtcNow.AddHours(-2);
+
+        // Baidu Netdisk: caches/logs/temp are cleaned; user data is preserved.
+        var baiduRoot = Path.Combine(scope.Root, "baidu");
+        var (baiduContext, _) = CreateAppTestContext(baiduRoot);
+        var baiduCache = WriteAgedFile(baiduRoot, Path.Combine("roaming", "baidu", "BaiduNetdisk", "Cache", "c.dat"), 100, old);
+        var baiduLog = WriteAgedFile(baiduRoot, Path.Combine("roaming", "baidu", "BaiduNetdisk", "log", "l.log"), 100, old);
+        var baiduTemp = WriteAgedFile(baiduRoot, Path.Combine("roaming", "baidu", "BaiduNetdisk", "Temp", "t.tmp"), 100, old);
+        var baiduUserData = WriteAgedFile(baiduRoot, Path.Combine("roaming", "baidu", "BaiduNetdisk", "userdata", "file.dat"), 100, old);
+        var baidu = AppCleanupRules.Detect(CommonAppKind.BaiduNetdisk, baiduContext);
+        AssertTrue(baidu.VariantKeys.Contains("AppVariant_BaiduNetdisk"), "Baidu Netdisk variant should be detected.");
+        AssertTrue(HasTargetEnding(baidu, Path.Combine("BaiduNetdisk", "Cache")), "Baidu Netdisk Cache target missing.");
+        AssertTrue(HasTargetEnding(baidu, Path.Combine("BaiduNetdisk", "Temp")), "Baidu Netdisk Temp target missing.");
+        AssertNoTargetContains(baidu, "\\userdata");
+        var baiduEngine = AppCleanupEngineFactory.CreateEngine(baidu.Targets);
+        var baiduReport = baiduEngine.ScanAsync().GetAwaiter().GetResult();
+        AssertEqual(300L, baiduReport.TotalBytes);
+        baiduEngine.CleanAsync(new[] { CleanCategoryKind.AppCache }, expectedFileCounts: baiduReport.Categories.ToDictionary(c => c.Kind, c => c.FileCount)).GetAwaiter().GetResult();
+        AssertTrue(new[] { baiduCache, baiduLog, baiduTemp }.All(p => !File.Exists(p)), "Baidu Netdisk caches/logs/temp should be cleaned.");
+        AssertTrue(File.Exists(baiduUserData), "Baidu Netdisk user data must be preserved.");
+
+        // Tencent Video / iQIYI / Youku: cache/log discovery and user download preservation.
+        var videoRoot = Path.Combine(scope.Root, "video");
+        var (videoContext, _) = CreateAppTestContext(videoRoot);
+        var qqCache = WriteAgedFile(videoRoot, Path.Combine("local", "Tencent", "QQLive", "Cache", "c.dat"), 100, old);
+        var qqDownload = WriteAgedFile(videoRoot, Path.Combine("local", "Tencent", "QQLive", "Download", "movie.mp4"), 100, old);
+        var iqCache = WriteAgedFile(videoRoot, Path.Combine("local", "iQIYI", "Cache", "c.dat"), 100, old);
+        var iqUserData = WriteAgedFile(videoRoot, Path.Combine("local", "iQIYI", "UserData", "profile.dat"), 100, old);
+        var youkuLog = WriteAgedFile(videoRoot, Path.Combine("roaming", "Youku", "Logs", "l.log"), 100, old);
+        var youkuVideo = WriteAgedFile(videoRoot, Path.Combine("roaming", "Youku", "Download", "show.mp4"), 100, old);
+        var qq = AppCleanupRules.Detect(CommonAppKind.TencentVideo, videoContext);
+        var iq = AppCleanupRules.Detect(CommonAppKind.IQIYI, videoContext);
+        var youku = AppCleanupRules.Detect(CommonAppKind.Youku, videoContext);
+        AssertTrue(qq.VariantKeys.Contains("AppVariant_TencentVideo") && HasTargetEnding(qq, Path.Combine("QQLive", "Cache")), "Tencent Video Cache target missing.");
+        AssertTrue(iq.VariantKeys.Contains("AppVariant_IQIYI") && HasTargetEnding(iq, Path.Combine("iQIYI", "Cache")), "iQIYI Cache target missing.");
+        AssertTrue(youku.VariantKeys.Contains("AppVariant_Youku") && HasTargetEnding(youku, Path.Combine("Youku", "Logs")), "Youku Logs target missing.");
+        AssertNoTargetContains(qq, "\\Download");
+        AssertNoTargetContains(iq, "\\UserData");
+        AssertNoTargetContains(youku, "\\Download");
+
+        var videoEngine = AppCleanupEngineFactory.CreateEngine(qq.Targets.Concat(iq.Targets).Concat(youku.Targets).ToList());
+        var videoReport = videoEngine.ScanAsync().GetAwaiter().GetResult();
+        videoEngine.CleanAsync(new[] { CleanCategoryKind.AppCache }, expectedFileCounts: videoReport.Categories.ToDictionary(c => c.Kind, c => c.FileCount)).GetAwaiter().GetResult();
+        AssertTrue(new[] { qqCache, iqCache, youkuLog }.All(p => !File.Exists(p)), "Video app caches/logs should be cleaned.");
+        AssertTrue(new[] { qqDownload, iqUserData, youkuVideo }.All(File.Exists), "Video downloads and user data must be preserved.");
+    }
+
+    private static void RegistryJunkAndUsageTraceTests()
+    {
+        using var scope = new TestScope("registry-junk-usage-trace");
+        var presentExe = WriteAgedFile(scope.Root, Path.Combine("app", "present.exe"), 10, DateTime.UtcNow);
+        var missingExe = Path.Combine(scope.Root, "app", "missing.exe");
+        var appPaths = new[]
+        {
+            new AppPathEntry("Present.exe", presentExe, RegistryHive.CurrentUser, RegistryView.Default, @"Software\Microsoft\Windows\CurrentVersion\App Paths\Present.exe", @"HKCU\Software\Microsoft\Windows\CurrentVersion\App Paths\Present.exe"),
+            new AppPathEntry("Gone.exe", missingExe, RegistryHive.CurrentUser, RegistryView.Default, @"Software\Microsoft\Windows\CurrentVersion\App Paths\Gone.exe", @"HKCU\Software\Microsoft\Windows\CurrentVersion\App Paths\Gone.exe"),
+        };
+        var registered = new[]
+        {
+            new RegisteredApplicationEntry("GoodApp", @"Software\Good\Capabilities", RegistryHive.CurrentUser, RegistryView.Default, @"Software\RegisteredApplications", @"HKCU\Software\RegisteredApplications\GoodApp", true),
+            new RegisteredApplicationEntry("DeadApp", @"Software\Dead\Capabilities", RegistryHive.CurrentUser, RegistryView.Default, @"Software\RegisteredApplications", @"HKCU\Software\RegisteredApplications\DeadApp", false),
+        };
+
+        var junk = ResidualScanner.FindRegistryJunk(appPaths, registered, File.Exists);
+        AssertEqual(2, junk.Count);
+        var appPathItem = junk.Single(item => item.Kind == ResidualKind.RegistryAppPathMissing);
+        AssertEqual("Gone.exe", appPathItem.DisplayName);
+        AssertEqual(missingExe, appPathItem.Location);
+        AssertEqual(ResidualActionKind.DeleteRegistryKey, appPathItem.Action!.Kind);
+        AssertTrue(!ResidualElevation.RequiresElevation(appPathItem.Action), "HKCU App Paths cleanup should not require admin.");
+        var regAppItem = junk.Single(item => item.Kind == ResidualKind.RegistryRegisteredApplicationMissing);
+        AssertEqual("DeadApp", regAppItem.DisplayName);
+        AssertEqual(ResidualActionKind.DeleteRegistryValue, regAppItem.Action!.Kind);
+        AssertEqual("DeadApp", regAppItem.Action.ValueName);
+        AssertTrue(ResidualElevation.RequiresElevation(new ResidualAction(ResidualActionKind.DeleteRegistryKey, Hive: RegistryHive.LocalMachine, View: RegistryView.Default, RegistryKeyPath: @"Software\Microsoft\Windows\CurrentVersion\App Paths\Gone.exe")), "HKLM App Paths cleanup should require admin.");
+
+        AssertTrue(ResidualScanner.TryExtractServiceExecutablePath(Path.Combine(scope.Root, "app", "present.exe")) == presentExe, "Absolute service/App Path command should parse.");
+
+        // Forged actions outside the allowlists must be rejected without touching the registry.
+        var rejected = ResidualDisposer.Dispose(
+            new[]
+            {
+                new ResidualItem(
+                    ResidualKind.RegistryAppPathMissing,
+                    "BadKey",
+                    missingExe,
+                    missingExe,
+                    @"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\BadKey",
+                    null,
+                    new ResidualAction(ResidualActionKind.DeleteRegistryKey, Hive: RegistryHive.CurrentUser, View: RegistryView.Default, RegistryKeyPath: @"Software\Microsoft\Windows\CurrentVersion\Uninstall\BadKey")),
+                new ResidualItem(
+                    ResidualKind.RegistryRegisteredApplicationMissing,
+                    "BadValue",
+                    @"Software\Bad\Capabilities",
+                    @"Software\Bad\Capabilities",
+                    @"HKCU\Software\RegisteredApplications",
+                    null,
+                    new ResidualAction(ResidualActionKind.DeleteRegistryValue, Hive: RegistryHive.CurrentUser, View: RegistryView.Default, RegistryKeyPath: @"Software\Microsoft\Windows\CurrentVersion\Run", ValueName: "BadValue")),
+                new ResidualItem(
+                    ResidualKind.UsageTrace,
+                    "BadTrace",
+                    string.Empty,
+                    scope.Root,
+                    scope.Root,
+                    scope.Root,
+                    new ResidualAction(ResidualActionKind.ClearUsageTraceDirectory, Path: scope.Root)),
+                new ResidualItem(
+                    ResidualKind.UsageTrace,
+                    "BadTraceKey",
+                    string.Empty,
+                    @"HKCU\Software\Test",
+                    @"HKCU\Software\Test",
+                    null,
+                    new ResidualAction(ResidualActionKind.ClearUsageTraceRegistryKey, Hive: RegistryHive.CurrentUser, View: RegistryView.Default, RegistryKeyPath: @"Software\Test")),
+            },
+            emptyFolderRoots: new[] { scope.Root });
+        AssertEqual(4, rejected.Failed);
+        AssertEqual(0, rejected.Succeeded);
+
+        var traces = UsageTraceReader.ScanAll();
+        AssertTrue(traces.All(item => item.Kind == ResidualKind.UsageTrace && item.Action is not null), "Usage trace items must carry an allowed cleanup action.");
+        AssertTrue(!ResidualElevation.RequiresElevation(new ResidualAction(ResidualActionKind.ClearUsageTraceRegistryKey, Hive: RegistryHive.CurrentUser, View: RegistryView.Default, RegistryKeyPath: @"Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU")), "HKCU usage trace cleanup should not require admin.");
+    }
+
+    private static void ResidualEmptyFolderAndServiceTests()
+    {
+        using var scope = new TestScope("residual-empty-service");
+        var contentRoot = Path.Combine(scope.Root, "content");
+        var emptyLeaf = Path.Combine(contentRoot, "Empty Leaf");
+        Directory.CreateDirectory(emptyLeaf);
+        var emptyTree = Path.Combine(contentRoot, "Empty Tree");
+        Directory.CreateDirectory(Path.Combine(emptyTree, "Nested", "Deep"));
+        var parentWithFile = Path.Combine(contentRoot, "ParentWithFile");
+        var emptyChild = Path.Combine(parentWithFile, "EmptyChild");
+        Directory.CreateDirectory(emptyChild);
+        File.WriteAllText(Path.Combine(parentWithFile, "keep.txt"), "keep");
+        var hiddenEmpty = Path.Combine(contentRoot, "HiddenEmpty");
+        Directory.CreateDirectory(hiddenEmpty);
+        File.SetAttributes(hiddenEmpty, File.GetAttributes(hiddenEmpty) | FileAttributes.Hidden);
+
+        var emptyItems = ResidualScanner.ScanEmptyFolders(new[] { contentRoot }, 50);
+        AssertTrue(emptyItems.Any(item => item.Kind == ResidualKind.EmptyFolder && PathSafety.PathsEqual(item.Location, emptyLeaf)), "Empty leaf folder should be found.");
+        AssertTrue(emptyItems.Any(item => item.Kind == ResidualKind.EmptyFolder && PathSafety.PathsEqual(item.Location, emptyTree)), "Empty folder tree should collapse to its top-most folder.");
+        AssertTrue(!emptyItems.Any(item => item.Location.IndexOf("Deep", StringComparison.OrdinalIgnoreCase) >= 0), "Descendants of an empty tree must not be reported separately.");
+        AssertTrue(emptyItems.Any(item => PathSafety.PathsEqual(item.Location, emptyChild)), "Empty child under a non-empty folder should be found.");
+        AssertTrue(emptyItems.All(item => !PathSafety.PathsEqual(item.Location, contentRoot) && !PathSafety.PathsEqual(item.Location, hiddenEmpty)), "Root and hidden folders must not be reported.");
+        AssertTrue(ResidualDisposer.IsSafeEmptyDirectory(emptyLeaf, new[] { contentRoot }), "Folder inside an allowed content root should be accepted.");
+        AssertTrue(!ResidualDisposer.IsSafeEmptyDirectory(contentRoot, new[] { contentRoot }), "The content root itself must be rejected.");
+        AssertTrue(!ResidualDisposer.IsSafeEmptyDirectory(Path.Combine(scope.Root, "outside"), new[] { contentRoot }), "Folders outside allowed roots must be rejected.");
+        AssertTrue(!ResidualDisposer.IsSafeEmptyDirectory(Path.GetPathRoot(contentRoot)!, new[] { contentRoot }), "Drive root must be rejected.");
+
+        var disposed = ResidualDisposer.Dispose(emptyItems, emptyFolderRoots: new[] { contentRoot });
+        AssertEqual(emptyItems.Count, disposed.Succeeded);
+        AssertTrue(!Directory.Exists(emptyLeaf) && !Directory.Exists(emptyTree) && !Directory.Exists(emptyChild), "Selected empty folders should be removed.");
+        AssertTrue(Directory.Exists(parentWithFile) && File.Exists(Path.Combine(parentWithFile, "keep.txt")), "Non-empty parent must be preserved.");
+
+        var changed = Path.Combine(contentRoot, "ChangedAfterScan");
+        Directory.CreateDirectory(changed);
+        var changedItem = new ResidualItem(
+            ResidualKind.EmptyFolder,
+            "ChangedAfterScan",
+            contentRoot,
+            changed,
+            changed,
+            changed,
+            new ResidualAction(ResidualActionKind.DeleteEmptyDirectory, Path: changed));
+        File.WriteAllText(Path.Combine(changed, "new.txt"), "new");
+        var skipped = ResidualDisposer.Dispose(new[] { changedItem }, emptyFolderRoots: new[] { contentRoot });
+        AssertEqual(1, skipped.Skipped);
+        AssertTrue(Directory.Exists(changed) && File.Exists(Path.Combine(changed, "new.txt")), "Folder that became non-empty after scan must be kept.");
+
+        var goodExe = WriteAgedFile(scope.Root, Path.Combine("svc", "good.exe"), 10, DateTime.UtcNow);
+        var missingExe = Path.Combine(scope.Root, "svc", "missing.exe");
+        var services = new[]
+        {
+            new ServiceEntry("GoodSvc", goodExe, @"HKLM\SYSTEM\CurrentControlSet\Services\GoodSvc", goodExe, "Good Service"),
+            new ServiceEntry("DeadSvc", "\"" + missingExe + "\" --service", @"HKLM\SYSTEM\CurrentControlSet\Services\DeadSvc", missingExe, "Dead Service"),
+            new ServiceEntry("BareCommandSvc", "svchost.exe -k netsvcs", @"HKLM\SYSTEM\CurrentControlSet\Services\BareCommandSvc"),
+        };
+        var residuals = ResidualScanner.Find(
+            Array.Empty<UninstallEntry>(),
+            Array.Empty<StartupRegistryEntry>(),
+            Array.Empty<ScheduledTaskEntry>(),
+            Array.Empty<ShortcutEntry>(),
+            services,
+            File.Exists,
+            Directory.Exists);
+        AssertEqual(1, residuals.Count);
+        var deadService = residuals[0];
+        AssertEqual(ResidualKind.ServiceImageMissing, deadService.Kind);
+        AssertEqual("Dead Service", deadService.DisplayName);
+        AssertEqual(missingExe, deadService.Location);
+        AssertEqual(ResidualActionKind.DeleteService, deadService.Action!.Kind);
+        AssertEqual("DeadSvc", deadService.Action.ServiceName);
+        AssertTrue(ResidualElevation.RequiresElevation(deadService.Action), "Service cleanup should require administrator rights.");
+        AssertTrue(!ResidualElevation.RequiresElevation(new ResidualAction(ResidualActionKind.DeleteEmptyDirectory, Path: emptyLeaf)), "Empty folder cleanup should not require administrator rights.");
+        AssertEqual(goodExe, ResidualScanner.TryExtractServiceExecutablePath("\"" + goodExe + "\" --run"));
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        AssertEqual(
+            Path.GetFullPath(Path.Combine(windows, "System32", "drivers", "sample.sys")),
+            ResidualScanner.TryExtractServiceExecutablePath("\\SystemRoot\\System32\\drivers\\sample.sys"));
+        AssertTrue(ResidualScanner.TryExtractServiceExecutablePath("svchost.exe -k netsvcs") is null, "Bare service commands must not be treated as missing files.");
+
+        var invalidService = new ResidualItem(
+            ResidualKind.ServiceImageMissing,
+            "Invalid",
+            "bad",
+            missingExe,
+            @"HKLM\SYSTEM\CurrentControlSet\Services\bad",
+            null,
+            new ResidualAction(ResidualActionKind.DeleteService, ServiceName: "bad\\name"));
+        var invalidResult = ResidualDisposer.Dispose(new[] { invalidService }, emptyFolderRoots: new[] { contentRoot });
+        AssertEqual(1, invalidResult.Failed);
     }
 
     private static void AdvancedToolsTests()
